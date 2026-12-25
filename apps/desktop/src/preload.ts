@@ -45,7 +45,15 @@ contextBridge.exposeInMainWorld("ovisUpdate", {
 
 // only the app's own connection screen gets the bridge, never a page the server serves
 const isConnectionScreen = location.protocol === "file:";
-if (isConnectionScreen) {
+if (isConnectionScreen && location.pathname.endsWith("/setup.html")) {
+  // [local patch: protohub-connect] the first start's own screen (protohub.ts)
+  contextBridge.exposeInMainWorld("ovisSetup", {
+    state: () => ipcRenderer.invoke("ovis:setup"),
+    onState: (listener: (state: unknown) => void) => { ipcRenderer.on("ovis:setup", (_event, state: unknown) => listener(state)); },
+    start: () => ipcRenderer.send("ovis:setup-start"),
+    skip: () => ipcRenderer.send("ovis:setup-skip"),
+  });
+} else if (isConnectionScreen) {
   contextBridge.exposeInMainWorld("ovisDesktop", {
     status: () => ipcRenderer.invoke("ovis:status"),
     onStatus: (listener: (status: unknown) => void) => {
@@ -61,6 +69,7 @@ if (isConnectionScreen) {
   // the pane an ovis:// link names (main.ts openLink, openLink.ts), as a query of the deep link's
   // names: main tells only its own server's page, as soon as it has loaded, so the one link that
   // came before the page listens is held for it (openLink.ts linkHold)
+  contextBridge.exposeInMainWorld("ovisSetUpAgent", (): Promise<unknown> => ipcRenderer.invoke("ovis:setup-agent"));
   const links = linkHold();
   ipcRenderer.on("ovis:open-link", (_event, query: unknown) => links.receive(query));
   contextBridge.exposeInMainWorld("ovisLink", {

@@ -34,7 +34,7 @@ export interface LoopbackSignIn {
 
 let current: LoopbackSignIn | null = null;
 
-export async function startLoopbackSignIn(timeoutMs = SIGN_IN_MS): Promise<LoopbackSignIn> {
+export async function startLoopbackSignIn(timeoutMs = SIGN_IN_MS, closedPage = CLOSED_PAGE): Promise<LoopbackSignIn> {
   current?.close();
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   // the caller awaits `returned` only after opening the browser: a rejection meanwhile is not unhandled
@@ -49,7 +49,7 @@ export async function startLoopbackSignIn(timeoutMs = SIGN_IN_MS): Promise<Loopb
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(CLOSED_PAGE);
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(closedPage);
     resolve(url.search.slice(1));
     signIn.close();
   });

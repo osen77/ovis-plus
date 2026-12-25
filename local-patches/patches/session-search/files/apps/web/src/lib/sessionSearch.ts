@@ -2,6 +2,8 @@
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { STORED_SESSION_ARG } from "../../../../packages/protocol/session-history.ts";
 import { closeness, isManagedAgent, paneOfSession, searchTerms, wholeTerms, SESSION_SEARCH_PATH, type FoundSession, type SearchAgent, type SearchPage, type SearchTarget } from "../../../../packages/protocol/session-search.ts";
+// not fetch: from a phone these go to the PC, encrypted, and not to the server its page came from
+import { apiFetch } from "./host.ts";
 
 export { isManagedAgent, searchTerms, wholeTerms };
 export type { FoundSession, SearchPage };
@@ -9,7 +11,7 @@ export type { FoundSession, SearchPage };
 async function get<T>(part: string, query: Record<string, string | number | null | undefined>, signal?: AbortSignal): Promise<T> {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) if (value !== null && value !== undefined && value !== "") params.set(name, String(value));
-  const response = await fetch(`${SESSION_SEARCH_PATH}/${part}?${params}`, { cache: "no-store", ...(signal ? { signal } : {}) });
+  const response = await apiFetch(`${SESSION_SEARCH_PATH}/${part}?${params}`, { cache: "no-store", ...(signal ? { signal } : {}) });
   const body = await response.json().catch(() => null) as (T & { error?: { message?: string } }) | null;
   if (!response.ok || body === null) throw new Error(body?.error?.message ?? `读取失败（${response.status}）`);
   return body;
@@ -21,7 +23,7 @@ export const fetchPage = (session: Pick<FoundSession, "id" | "agent">, at: { q?:
 export const fetchTarget = (session: Pick<FoundSession, "id" | "agent">): Promise<SearchTarget> => get("target", { id: session.id, agent: session.agent });
 
 async function act(part: "rename" | "delete", body: Record<string, string>): Promise<void> {
-  const response = await fetch(`${SESSION_SEARCH_PATH}/${part}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const response = await apiFetch(`${SESSION_SEARCH_PATH}/${part}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (response.ok) return;
   const answer = await response.json().catch(() => null) as { error?: { message?: string } } | null;
   throw new Error(answer?.error?.message ?? `没有完成（${response.status}）`);

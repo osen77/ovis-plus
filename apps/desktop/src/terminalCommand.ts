@@ -148,7 +148,7 @@ export function profileOf(home: string, shell: string): string {
   return posix.join(home, name === "zsh" ? ".zprofile" : ".profile");
 }
 
-function addToProfile(file: string): void {
+export function addToProfile(file: string): void {
   let text = "";
   try { text = readFileSync(file, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   if (text.split("\n").some((line) => line.trim() === PROFILE_LINE)) return;

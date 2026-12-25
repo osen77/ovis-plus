@@ -8,6 +8,9 @@ const pane = (pane_id: string, id: string | null, label = ""): HerdrPane => ({ p
 const none = new Map<string, Resumed>();
 
 describe("session search", () => {
+  test("asks the PC through the app's own channel: a plain fetch from a phone tells the page's server what is searched", async () => {
+    expect(await Bun.file(new URL("./sessionSearch.ts", import.meta.url)).text()).not.toMatch(/[^.\w]fetch\(/);
+  });
   test("with no words: closed sessions only, scheduled ones counted apart", () => {
     const list = [session("open", "开着"), session("a", "关了"), ...["1", "2", "3"].map((id) => session(id, `盘前纪要每日自动生成的定时任务 ${id}`))];
     const shown = shownSessions(list, [pane("p", "open")], none, now);

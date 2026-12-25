@@ -1,0 +1,170 @@
+#!/bin/bash
+# The desktop app's first start signs in to the ProtoHub the build names (OVIS_PROTOHUB_URL) and sets OMP up; a build that names none is unchanged.
+set -euo pipefail
+/usr/bin/python3 -I - <<'PY'
+from pathlib import Path
+
+def edit(path, *changes):
+    p = Path(path); s = p.read_text()
+    for old, new, count in changes:
+        if s.count(old) != count:
+            raise SystemExit(f"protohub-connect: {path}: expected {count} of {old[:70]!r}, found {s.count(old)}")
+        s = s.replace(old, new)
+    p.write_text(s)
+
+edit("apps/desktop/src/accountSignIn.ts",
+    ("export async function startLoopbackSignIn(timeoutMs = SIGN_IN_MS): Promise<LoopbackSignIn> {", "export async function startLoopbackSignIn(timeoutMs = SIGN_IN_MS, closedPage = CLOSED_PAGE): Promise<LoopbackSignIn> {", 1),
+    (".end(CLOSED_PAGE);", ".end(closedPage);", 1))
+
+edit("apps/desktop/src/preload.ts",
+    ('const isConnectionScreen = location.protocol === "file:";\nif (isConnectionScreen) {\n',
+     'const isConnectionScreen = location.protocol === "file:";\nif (isConnectionScreen && location.pathname.endsWith("/setup.html")) {\n'
+     '  // [local patch: protohub-connect] the first start\'s own screen (protohub.ts)\n'
+     '  contextBridge.exposeInMainWorld("ovisSetup", {\n'
+     '    state: () => ipcRenderer.invoke("ovis:setup"),\n'
+     '    onState: (listener: (state: unknown) => void) => { ipcRenderer.on("ovis:setup", (_event, state: unknown) => listener(state)); },\n'
+     '    start: () => ipcRenderer.send("ovis:setup-start"),\n'
+     '    skip: () => ipcRenderer.send("ovis:setup-skip"),\n'
+     '  });\n'
+     '} else if (isConnectionScreen) {\n', 1),
+    ('  const links = linkHold();\n',
+     '  contextBridge.exposeInMainWorld("ovisSetUpAgent", (): Promise<unknown> => ipcRenderer.invoke("ovis:setup-agent"));\n  const links = linkHold();\n', 1))
+
+edit("apps/desktop/src/main.ts",
+    ('import { homedir, userInfo } from "node:os";\n',
+     'import { homedir, userInfo } from "node:os";\n'
+     'import { authorizeUrl, builtFor, pkce, readChoice, redeem, relayEnv, runSetup, START, wantsPhCli, writeChoice, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
+    ('const connectPageUrl = pathToFileURL(connectPage).href;\n',
+     'const connectPageUrl = pathToFileURL(connectPage).href;\n'
+     '// [local patch: protohub-connect] the first start signs in to the ProtoHub this build names and sets OMP up (protohub.ts)\n'
+     'const setupPage = join(app.getAppPath(), "renderer", "setup.html");\n'
+     'const setupPageUrl = pathToFileURL(setupPage).href;\n'
+     'const built = builtFor(resources, process.env);\n'
+     'const protohub = built.url;\n'
+     '// read by the server (apps/host/relay/service.ts) and by relayPages.ts, which lets the window reach that relay\n'
+     'Object.assign(process.env, relayEnv(built, process.env));\n'
+     'const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");\n'
+     'let setupOpen = protohub !== null && readChoice(setupChoicePath) === null;\n'
+     'let setupState: SetupState = START;\n'
+     'let setupGrant: Grant | null = null;\n'
+     'let setupRun = 0;\n', 1),
+    # the window's page is the setup screen until it is finished or skipped
+    ('  if (window && !window.webContents.getURL().startsWith("file:")) void window.loadFile(connectPage);\n',
+     '  if (setupOpen) return;\n'
+     '  if (window && window.webContents.getURL() !== connectPageUrl) void window.loadFile(connectPage);\n', 1),
+    ('  if (server) await window?.loadURL(server.url).catch(', '  if (server && !setupOpen) await window?.loadURL(server.url).catch(', 1),
+    ('  if (server) void window.loadURL(server.url).catch(', '  if (setupOpen) void window.loadFile(setupPage);\n  else if (server) void window.loadURL(server.url).catch(', 1),
+    ('function showWindow(): void {\n',
+     '''function setSetup(next: SetupState): void {
+  setupState = next;
+  window?.webContents.send("ovis:setup", setupState);
+}
+
+function openSetup(): void {
+  setupOpen = true;
+  setupGrant = null;
+  setupState = START;
+  showWindow();
+  if (window?.webContents.getURL() !== setupPageUrl) void window?.loadFile(setupPage);
+  else setSetup(START);
+}
+
+function closeSetup(choice: SetupChoice): void {
+  setupRun += 1;
+  setupOpen = false;
+  setupGrant = null;
+  // skipping a later sign-in leaves the first one's answer
+  if (choice === "connected" || readChoice(setupChoicePath) === null) writeChoice(setupChoicePath, choice);
+  if (server) void window?.loadURL(server.url).catch((error: unknown) => console.error(`Opening ${server?.url} failed: ${message(error)}`));
+  else void window?.loadFile(connectPage);
+}
+
+async function protohubSignIn(base: string): Promise<Grant> {
+  const page = '<!doctype html><meta charset="utf-8"><title>Ovis</title><p style="font:16px system-ui;margin:3em;text-align:center">已登录，回到 Ovis 继续。</p>';
+  const waiting = await startLoopbackSignIn(undefined, page);
+  const secrets = pkce();
+  waiting.expect(secrets.state);
+  openOutside(authorizeUrl(base, waiting.redirectUri, secrets));
+  const code = new URLSearchParams(await waiting.returned).get("code");
+  if (code === null) throw new Error("没有授权。");
+  showWindow();
+  return redeem(base, code, waiting.redirectUri, secrets.verifier, await wantsPhCli(setupHost, base));
+}
+
+const setupHost: SetupHost = {
+  platform: process.platform,
+  home: homedir(),
+  shell: process.env["SHELL"] || "/bin/zsh",
+  terminalPath: async () => await terminalPath() ?? process.env["PATH"] ?? null,
+  isFile,
+  installers: join(resources, "omp"),
+  localAppData: process.env["LOCALAPPDATA"] ?? null,
+  run: (program, args, timeoutMs, input) => new Promise((resolve) => {
+    const child = execFile(program, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024, cwd: homedir() }, (error, stdout, stderr) => {
+      resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : null, out: `${stdout}${stderr}` });
+    });
+    // one that ends without reading it says so by its exit code
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input ?? "");
+  }),
+};
+
+function startSetup(): void {
+  const base = protohub;
+  if (base === null || !setupOpen) return;
+  // only a wait for the browser may be started over
+  if (setupState.step !== null && setupState.error === null && setupState.step !== "signIn") return;
+  const run = ++setupRun;
+  const mine = () => run === setupRun;
+  void runSetup({
+    host: setupHost,
+    base,
+    signIn: () => protohubSignIn(base),
+    grant: setupGrant,
+    onGrant: (grant) => { if (mine()) setupGrant = grant; },
+    onState: (state) => { if (mine()) setSetup(state); },
+  }).then((finished) => {
+    if (finished && mine()) setTimeout(() => { if (mine()) closeSetup("connected"); }, 900);
+  });
+}
+
+function showWindow(): void {
+''', 1),
+    ('  const openInBrowser: MenuItemConstructorOptions = { label: text("Open in Browser"), click: () => server && openOutside(server.url) };\n',
+     '  const openInBrowser: MenuItemConstructorOptions = { label: text("Open in Browser"), click: () => server && openOutside(server.url) };\n'
+     '  const connect: MenuItemConstructorOptions[] = protohub === null ? [] : [{ label: "登录 ProtoHub…", click: openSetup }];\n', 1),
+    ('submenu: [openInBrowser, { type: "separator" }', 'submenu: [openInBrowser, ...connect, { type: "separator" }', 2),
+    ('    if (ours(url) || url === connectPageUrl) return;', '    if (ours(url) || url === connectPageUrl || url === setupPageUrl) return;', 1),
+    ('  ipcMain.handle("ovis:status", () => status);\n',
+     '  ipcMain.handle("ovis:status", () => status);\n'
+     '  ipcMain.handle("ovis:setup", (event) => event.senderFrame?.url === setupPageUrl ? setupState : null);\n'
+     '  ipcMain.handle("ovis:setup-agent", (event) => serverPage(event.senderFrame) && readChoice(setupChoicePath) === "connected" ? "omp" : null);\n'
+     '  ipcMain.on("ovis:setup-start", (event) => { if (event.senderFrame?.url === setupPageUrl) startSetup(); });\n'
+     '  ipcMain.on("ovis:setup-skip", (event) => { if (event.senderFrame?.url === setupPageUrl) closeSetup("skipped"); });\n', 1))
+
+# the setup guide starts on the agent that was just set up, not on another one found here
+edit("apps/web/src/components/SetupGuide.tsx",
+    ('  const chosen = installed.find((agent) => agent.id === picked) ?? preferredAgent(',
+     '  // [local patch: protohub-connect] the desktop app names the agent it just set up; a pick made meanwhile stays\n'
+     '  useEffect(() => {\n'
+     '    const setUp = (window as { ovisSetUpAgent?: () => Promise<string | null> }).ovisSetUpAgent;\n'
+     '    void setUp?.().then((agent) => { if (agent !== null) setPicked((now) => now ?? agent); });\n'
+     '  }, []);\n'
+     '  const chosen = installed.find((agent) => agent.id === picked) ?? preferredAgent(', 1))
+
+# omp and ph-cli go on the PATH the way the `ovis` command does
+edit("apps/desktop/src/terminalCommand.ts",
+    ("\nfunction addToProfile(", "\nexport function addToProfile(", 1))
+edit("apps/desktop/scripts/build.ts",
+    ('  writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION }));\n',
+     '  writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION }));\n'
+     '  // [local patch: protohub-connect] what the first start signs in to and phones come in through: named by the build, never by the source\n'
+     '  const named = { url: checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? ""), relay: originOf(process.env["OVIS_BUILD_RELAY_URL"]?.trim(), "wss:"), relayApp: originOf(process.env["OVIS_BUILD_RELAY_APP_URL"]?.trim(), "https:") };\n'
+     '  for (const [name, value] of [["OVIS_PROTOHUB_URL", named.url], ["OVIS_BUILD_RELAY_URL", named.relay], ["OVIS_BUILD_RELAY_APP_URL", named.relayApp]] as const) if (process.env[name]?.trim() && value === null) throw new Error(`${name} is not an address this build can use`);\n'
+     '  if (named.url !== null || named.relay !== null) {\n'
+     '    writeFileSync(join(stage, PROTOHUB_FILE), JSON.stringify(named));\n'
+     '    cpSync(join(here, "omp"), join(stage, "omp"), { recursive: true });\n    const ccs = join(repo, "scripts", "install-ccs.sh");\n    if (existsSync(ccs)) cpSync(ccs, join(stage, "omp", "install-ccs.sh"));\n'
+     '  }\n', 1),
+    ('import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";\n',
+     'import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";\nimport { checkedUrl, originOf, PROTOHUB_FILE } from "../src/protohub.ts";\n', 1))
+PY

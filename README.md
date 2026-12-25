@@ -118,8 +118,25 @@ local-patches/apply.sh ./ovis session-search context-percent
 | `agy-launch` | Antigravity 切模型 |
 | `claude-preview-blink` | 修复正文跳动 |
 | `claude-symlink-projects` | 会话目录可以是软链接 |
+| `protohub-connect` | 桌面版登录 ProtoHub 后自动配好 OMP 和 ph-cli |
 
 跟进官方新版本用 `local-patches/release.sh`，用法写在文件开头。
+
+## 给自己的 ProtoHub 打包桌面版
+
+桌面版可以在构建时指定一台 ProtoHub。用户第一次打开时点「登录 ProtoHub」，在浏览器里点允许，OMP、模型、密钥和 `ph-cli` 就都装好了。电脑上原有的 OMP 设置和其他供应商会保留，改动前先备份。没有指定地址的构建不会出现这个页面。
+
+```bash
+cd apps/desktop
+OVIS_PROTOHUB_URL=https://hub.example.com \
+OVIS_BUILD_RELAY_URL=wss://ovis.example.com \
+OVIS_BUILD_RELAY_APP_URL=https://ovis.example.com \
+bun scripts/build.ts
+```
+
+后两行是手机连接用的自建中继，可以不写。中继用 `local-patches/relay-host/install.sh` 装在一台 Mac 上，它只听本机端口，HTTPS 反代要自己配。中继只转发端到端加密的内容。升级 Ovis 后要重跑一次，手机页面得和电脑端同一版。
+
+`ph-cli` 没有 Windows 版，Windows 上会跳过这一步。
 
 ## 已知限制
 

@@ -6,6 +6,7 @@ import { stageServerArtifact } from "../../../scripts/server-artifact.ts";
 import { BUN_LICENSE, download, HC, HC_VERSION, hostTarget, sha256, type Pinned } from "./runtimes.ts";
 import { thirdPartyLicenses } from "./third-party.ts";
 import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";
+import { checkedUrl, originOf, PROTOHUB_FILE } from "../src/protohub.ts";
 
 const here = resolve(import.meta.dir, "..");
 const repo = resolve(here, "..", "..");
@@ -108,6 +109,15 @@ async function stageAll(): Promise<void> {
   });
   for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) cpSync(join(repo, file), join(stage, file));
   writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION }));
+  // [local patch: protohub-connect] what the first start signs in to and phones come in through: named by the build, never by the source
+  const named = { url: checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? ""), relay: originOf(process.env["OVIS_BUILD_RELAY_URL"]?.trim(), "wss:"), relayApp: originOf(process.env["OVIS_BUILD_RELAY_APP_URL"]?.trim(), "https:") };
+  for (const [name, value] of [["OVIS_PROTOHUB_URL", named.url], ["OVIS_BUILD_RELAY_URL", named.relay], ["OVIS_BUILD_RELAY_APP_URL", named.relayApp]] as const) if (process.env[name]?.trim() && value === null) throw new Error(`${name} is not an address this build can use`);
+  if (named.url !== null || named.relay !== null) {
+    writeFileSync(join(stage, PROTOHUB_FILE), JSON.stringify(named));
+    cpSync(join(here, "omp"), join(stage, "omp"), { recursive: true });
+    const ccs = join(repo, "scripts", "install-ccs.sh");
+    if (existsSync(ccs)) cpSync(ccs, join(stage, "omp", "install-ccs.sh"));
+  }
   cpSync(join(repo, "apps", "mobile", "web", "ovis-logo.png"), join(here, "renderer", "ovis-logo.png"));
   // the connection screen's mark in the system's light theme (connect.html), at twice the 152x54 it is drawn at; its few
   // colours fit a palette, a third of the full-colour file in app.asar

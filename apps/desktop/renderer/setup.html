@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ovis</title>
+  <link rel="stylesheet" href="connect.css">
+</head>
+<body>
+  <main>
+    <picture>
+      <source srcset="ovis-logo-light.png" media="(prefers-color-scheme: light)">
+      <img class="logo" src="ovis-logo.png" alt="Ovis" width="152" height="54">
+    </picture>
+    <h1 id="title"></h1>
+    <ul class="steps" id="steps" hidden></ul>
+    <p class="sentence" id="error" role="alert" hidden></p>
+    <pre class="detail" id="detail" hidden></pre>
+    <div class="row">
+      <button type="button" class="primary" id="go"></button>
+      <button type="button" class="link" id="skip">跳过</button>
+    </div>
+  </main>
+  <script src="setup.js"></script>
+</body>
+</html>

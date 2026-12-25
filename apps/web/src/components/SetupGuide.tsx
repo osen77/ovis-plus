@@ -345,6 +345,11 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
   const agents = agentRows(catalog, ready);
   const installed = agents.filter((agent) => installedHere(agent, ready));
   const [picked, setPicked] = useState<string | null>(null);
+  // [local patch: protohub-connect] the desktop app names the agent it just set up; a pick made meanwhile stays
+  useEffect(() => {
+    const setUp = (window as { ovisSetUpAgent?: () => Promise<string | null> }).ovisSetUpAgent;
+    void setUp?.().then((agent) => { if (agent !== null) setPicked((now) => now ?? agent); });
+  }, []);
   const chosen = installed.find((agent) => agent.id === picked) ?? preferredAgent(installed, ready.at(-1) ?? null);
   const pageBefore = useRef(page);
   useEffect(() => { if (page === "done" && chosen === null) setPage("agent"); }, [page, chosen]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -16,7 +16,7 @@
 - 不输关键词时，列出近 30 天关掉的会话，误关了可以从这里找回来。
 - 每天自动跑的定时任务标题都差不多，默认收起。
 
-需要另装 [`ccs`](https://github.com/osen77/cc-session)，见下面的安装步骤。
+搜索靠 [`ccs`](https://github.com/osen77/cc-session)，我写的另一个开源命令行工具，安装时会一起装好。
 
 ### 之前的会话，看得出是哪个
 
@@ -73,7 +73,7 @@ herdr plugin action invoke devswha.ovis.start
 
 然后打开 <http://127.0.0.1:7317>。以后 herdr 启动时它会跟着启动。
 
-**3. 装 `ccs`（0.6.5 或更新），搜索会话要用。** 不装也不影响其他功能。
+安装时会顺带把 `ccs` 装到 `~/.local/bin`，搜索会话要用。已经装过的不会动，版本低于 0.6.5 会提示你升级。万一没装上，Ovis 照样能用，只是搜不了会话，可以自己补装：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/osen77/cc-session/master/install.sh | bash
@@ -94,6 +94,8 @@ herdr plugin action invoke devswha.ovis.stop
 herdr plugin uninstall devswha.ovis
 curl -fsSL https://ovis.sh/install.sh | sh
 ```
+
+`ccs` 会留在电脑上，不要的话删掉 `~/.local/bin/ccs`。
 
 ## 只想要其中几个
 
@@ -124,4 +126,4 @@ local-patches/apply.sh ./ovis session-search context-percent
 
 ## 许可证
 
-Ovis 由 devswha 及贡献者开发，采用 [MIT 许可证](LICENSE)，这里的修改也一样。官方说明见 [README.upstream.md](README.upstream.md)。
+Ovis 由 devswha 及贡献者开发，采用 [MIT 许可证](LICENSE)，这里的修改也一样。`ccs` 同样是 MIT。官方说明见 [README.upstream.md](README.upstream.md)。

@@ -23,3 +23,18 @@ edit("apps/web/src/AppDialogs.tsx",
         onStarted={(paneId) => actions.agentStarted("local", paneId)} />
       {sessionHistory && sessionHistoryWorkspace && <MachineContext.Provider'''))
 PY
+# ccs comes with the plugin's install, after Ovis itself: its failure never fails the install
+/usr/bin/env python3 -I - <<'PY'
+from pathlib import Path
+p = Path("herdr-plugin.toml"); s = p.read_text()
+old = '''command = ["sh", "scripts/with-bun.sh", "apps/cli/plugin-launch.ts", "install"]
+platforms = ["linux", "macos"]
+'''
+if s.count(old) != 1: raise SystemExit(f"session-search: expected one install step in herdr-plugin.toml, found {s.count(old)}")
+p.write_text(s.replace(old, old + '''
+# ccs, which the session search reads; only where there is none yet
+[[build]]
+command = ["sh", "scripts/install-ccs.sh"]
+platforms = ["linux", "macos"]
+'''))
+PY

@@ -75,7 +75,7 @@ herdr plugin action invoke devswha.ovis.start
 
 然后打开 <http://127.0.0.1:7317>。以后 herdr 启动时它会跟着启动。
 
-安装时会顺带把 `ccs` 装到 `~/.local/bin`，搜索会话要用。已经装过的不会动，版本低于 0.6.5 会提示你升级。万一没装上，Ovis 照样能用，只是搜不了会话，可以自己补装：
+安装时会顺带把 `ccs` 装到 `~/.local/bin`，搜索会话要用。已经装过的不会动，版本低于 0.6.6 会提示你升级。万一没装上，Ovis 照样能用，只是搜不了会话，可以自己补装：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/osen77/cc-session/master/install.sh | bash

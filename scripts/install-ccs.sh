@@ -3,7 +3,7 @@
 # 已经有 ccs 就不动；没有才下载最新发布包，核对 SHA-256 后放进 ~/.local/bin。
 # 装不上只提示，不让 Ovis 的安装失败。OVIS_SKIP_CCS=1 跳过。
 set -u
-NEED=0.6.5
+NEED=0.6.6
 BASE=${OVIS_CCS_URL:-https://github.com/osen77/cc-session/releases/latest/download}
 HELP="手动安装：https://github.com/osen77/cc-session"
 [ "${OVIS_SKIP_CCS:-}" != 1 ] || exit 0

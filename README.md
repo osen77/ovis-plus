@@ -2,7 +2,7 @@
 
 [Ovis](https://github.com/ovis-sh/ovis) 是 [herdr](https://github.com/herdrdev/herdr) 的网页和手机客户端，可以在浏览器里和电脑上跑着的 Claude Code、Codex 这些 Agent 聊天。
 
-我自己每天在用，顺手改了 8 处。这个仓库是改好的完整源码，基于官方 0.5.19，装上就能用。它是个人修改版，和 Ovis 官方无关。
+我自己每天在用，顺手改了 9 处。这个仓库是改好的完整源码，基于官方 0.5.19，装上就能用。它是个人修改版，和 Ovis 官方无关。
 
 ![搜索会话](docs/plus/session-search.png)
 
@@ -39,6 +39,12 @@ Agent 经常只说「已保存到 `report.md`」，不带目录，点了打不�
 ### Antigravity 切模型
 
 在聊天框点模型名就能切模型，点旁边的档位能切推理强度。新建会话时，同一个模型只列一行，并记住你上次选的。如果你自定义过 `agy` 的状态栏，模型和用量也能读出来。
+
+### 给 Claude 发消息更稳
+
+官方 0.5.19 里，长消息或电脑很忙的时候，发出去可能只弹一条警告，文字却留在终端的输入框里没有提交。这里把官方在 0.5.19 之后合并的几处修复提前搬了过来，另外补了一处：发送前的检查超过 2 秒，就重新连接 herdr 再发，不会因为连接被断开而失败。
+
+粘贴后等 5 秒还看不到文字时，仍然会提示未确认，免得没看清内容就按下回车。
 
 ### Claude 跑命令时正文不再跳
 
@@ -116,6 +122,7 @@ local-patches/apply.sh ./ovis session-search context-percent
 | `sidebar-flat-tree` | 紧凑侧边栏 |
 | `context-percent` | 上下文百分比 |
 | `agy-launch` | Antigravity 切模型 |
+| `claude-send-reliable` | 给 Claude 发消息更稳 |
 | `claude-preview-blink` | 修复正文跳动 |
 | `claude-symlink-projects` | 会话目录可以是软链接 |
 

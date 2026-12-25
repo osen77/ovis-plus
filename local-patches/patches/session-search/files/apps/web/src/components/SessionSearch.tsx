@@ -14,6 +14,11 @@ const SessionSearchPanel = lazyComponent(() => import("./SessionSearchPanel.tsx"
 /** The list as last read, shown at once while it is read again. */
 export const recentStore: { sessions: FoundSession[] | null; at: number; reading: Promise<FoundSession[]> | null; told: Set<(sessions: FoundSession[]) => void> } = { sessions: null, at: 0, reading: null, told: new Set() };
 const keep = (sessions: FoundSession[]): FoundSession[] => { recentStore.sessions = sessions; for (const tell of recentStore.told) tell(sessions); return sessions; };
+/** After a rename or a delete: the list at hand is right at once, and read again when it is next asked for. */
+export function changeRecent(change: (sessions: readonly FoundSession[]) => FoundSession[]): void {
+  recentStore.at = 0;
+  if (recentStore.sessions) keep(change(recentStore.sessions));
+}
 export function readRecent(): Promise<FoundSession[]> {
   if (recentStore.reading) return recentStore.reading;
   if (recentStore.sessions && Date.now() - recentStore.at < 3_000) return Promise.resolve(recentStore.sessions);

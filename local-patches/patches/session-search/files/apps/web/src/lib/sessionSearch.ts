@@ -1,9 +1,9 @@
 /** Local patch: what the session search shows, apart from how it is drawn. */
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { STORED_SESSION_ARG } from "../../../../packages/protocol/session-history.ts";
-import { paneOfSession, saysWords, searchTerms, SESSION_SEARCH_PATH, type FoundSession, type SearchAgent, type SearchPage, type SearchTarget } from "../../../../packages/protocol/session-search.ts";
+import { closeness, isManagedAgent, paneOfSession, searchTerms, wholeTerms, SESSION_SEARCH_PATH, type FoundSession, type SearchAgent, type SearchPage, type SearchTarget } from "../../../../packages/protocol/session-search.ts";
 
-export { searchTerms };
+export { isManagedAgent, searchTerms, wholeTerms };
 export type { FoundSession, SearchPage };
 
 async function get<T>(part: string, query: Record<string, string | number | null | undefined>, signal?: AbortSignal): Promise<T> {
@@ -19,6 +19,15 @@ export const fetchRecent = (last: boolean): Promise<{ sessions: FoundSession[]; 
 export const fetchFound = (q: string, project: string | null, signal?: AbortSignal): Promise<FoundSession[]> => get<{ sessions: FoundSession[] }>("find", { q, project }, signal).then((body) => body.sessions);
 export const fetchPage = (session: Pick<FoundSession, "id" | "agent">, at: { q?: string; near?: string; before?: number; after?: number }): Promise<SearchPage> => get("page", { id: session.id, agent: session.agent, ...at });
 export const fetchTarget = (session: Pick<FoundSession, "id" | "agent">): Promise<SearchTarget> => get("target", { id: session.id, agent: session.agent });
+
+async function act(part: "rename" | "delete", body: Record<string, string>): Promise<void> {
+  const response = await fetch(`${SESSION_SEARCH_PATH}/${part}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (response.ok) return;
+  const answer = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+  throw new Error(answer?.error?.message ?? `没有完成（${response.status}）`);
+}
+export const renameStored = (session: Pick<FoundSession, "id" | "agent">, title: string): Promise<void> => act("rename", { agent: session.agent, id: session.id, title });
+export const deleteStored = (session: Pick<FoundSession, "id" | "agent">): Promise<void> => act("delete", { agent: session.agent, id: session.id });
 
 export const resumeAgent = (session: Pick<FoundSession, "id" | "agent">): { kind: SearchAgent; args: string[] } => ({ kind: session.agent, args: [STORED_SESSION_ARG[session.agent], session.id] });
 
@@ -65,18 +74,25 @@ export function rankedProjects(sessions: readonly ShownSession[], now: number): 
 
 const TITLE_ROWS = 40, CLOSED_ROWS = 30, TEXT_ROWS = 50;
 export interface SearchGroup { key: "closed" | "title" | "text"; label: string; rows: ShownSession[] }
-export function searchGroups(ask: { sessions: readonly ShownSession[]; found: readonly ShownSession[] | null; terms: readonly string[]; project: string | null; scheduled: boolean }): { groups: SearchGroup[]; hidden: number } {
+export function searchGroups(ask: { sessions: readonly ShownSession[]; found: readonly ShownSession[] | null; words: readonly string[]; project: string | null; scheduled: boolean }): { groups: SearchGroup[]; hidden: number } {
   const here = ask.sessions.filter((session) => ask.project === null || session.project === ask.project);
-  if (ask.terms.length === 0) {
+  if (ask.words.length === 0) {
     const closed = here.filter((session) => session.pane === null), own = closed.filter((session) => ask.scheduled || !session.scheduled);
     return { groups: own.length === 0 ? [] : [{ key: "closed", label: "最近关闭", rows: own.slice(0, ask.scheduled ? 100 : CLOSED_ROWS) }], hidden: closed.length - own.length };
   }
-  const titled = here.filter((session) => ask.terms.some((term) => session.named.includes(term))
-    && ask.terms.every((term) => session.named.includes(term) || session.project.toLowerCase().includes(term))).slice(0, TITLE_ROWS);
+  // a word may name the project instead, but not every one
+  const near = (session: ShownSession): number => {
+    const project = session.project.toLowerCase(), left = ask.words.filter((word) => !project.includes(word));
+    return left.length > 0 ? closeness(session.named, left) : closeness(session.named, ask.words);
+  };
+  const listed = new Set(here.map((session) => session.id));
+  // renamed or old sessions the recent list does not reach are found by their titles as well
+  const titled = [...here, ...(ask.found ?? []).filter((session) => !listed.has(session.id))].map((session) => ({ session, near: near(session) })).filter((row) => row.near > 0)
+    .sort((one, other) => other.near - one.near).slice(0, TITLE_ROWS).map(({ session }) => session);
   const ids = new Set(titled.map((session) => session.id));
   // the text's hits come later and only ever below, so no row moves under the pointer
   const text = (ask.found ?? []).filter((session) => !ids.has(session.id));
-  const rank = (session: ShownSession): number => session.scheduled ? 3 : saysWords(session.title, ask.terms) ? 0 : saysWords(`${session.title} ${session.text}`, ask.terms) ? 1 : 2;
+  const rank = (session: ShownSession): number => session.scheduled ? 4 : 3 - closeness(`${session.title} ${session.text}`, ask.words);
   const said = text.map((session) => ({ session, rank: rank(session) })).sort((one, other) => one.rank - other.rank).slice(0, TEXT_ROWS).map(({ session }) => session);
   return { groups: ([{ key: "title", label: "标题", rows: titled }, { key: "text", label: "聊天内容", rows: said }] satisfies SearchGroup[]).filter((group) => group.rows.length > 0), hidden: 0 };
 }

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Session search: the sidebar's row, the panel over the app, and its host route. Everything else is in files/.
+# Session search: the sidebar's row, the panel over the app, its host route, and a renamed tab's session
+# taking the tab's name. Everything else is in files/.
 set -euo pipefail
 python3 -I - <<'PY'
 from pathlib import Path
@@ -12,7 +13,14 @@ def edit(path, *pairs):
     p.write_text(s)
 edit("apps/host/routes/asked-routes.ts",
   ("history import", 'import { handleStoppedSessionsRequest } from "./stopped-sessions-routes.ts";\n', 'import { handleStoppedSessionsRequest } from "./stopped-sessions-routes.ts";\nimport { handleSessionSearchRequest } from "./session-search-routes.ts";\nimport { SESSION_SEARCH_PATH } from "../../../packages/protocol/session-search.ts";\n'),
-  ("history route", '  if (pathname === SESSION_HISTORY_PATH) {\n', '  if (pathname.startsWith(`${SESSION_SEARCH_PATH}/`)) {\n    ctx.timeout(request, 30);\n    return handleSessionSearchRequest(request, url, { readOnly });\n  }\n\n  if (pathname === SESSION_HISTORY_PATH) {\n'))
+  ("history route", '  if (pathname === SESSION_HISTORY_PATH) {\n', '  if (pathname.startsWith(`${SESSION_SEARCH_PATH}/`)) {\n    ctx.timeout(request, 100);\n    return handleSessionSearchRequest(request, url, { readOnly, changed: () => ctx.services.core.broadcastAll({ type: "session-changed" }) });\n  }\n\n  if (pathname === SESSION_HISTORY_PATH) {\n'))
+follows = 'import { nameFollows } from "../panes/session-manage.ts";\n'
+edit("apps/host/routes/workspace-routes.ts",
+  ("worded errors import", 'import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";\n', 'import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";\n' + follows),
+  ("tab rename", '        await tabRename(payload.tab_id, label);\n', '        await tabRename(payload.tab_id, label);\n        void nameFollows({ tab: payload.tab_id }, label);\n'))
+edit("apps/host/routes/pane-routes.ts",
+  ("diagnostics import", 'import { ConversationDiagnostics } from', follows + 'import { ConversationDiagnostics } from'),
+  ("pane rename", 'payload.label.length === 0 ? null : payload.label);\n', 'payload.label.length === 0 ? null : payload.label);\n      void nameFollows({ pane: payload.pane_id }, payload.label);\n'))
 edit("apps/web/src/components/MachineSidebar.tsx",
   ("split import", 'import { SidebarSplit } from "./SidebarSplit.tsx";\n', 'import { SidebarSplit } from "./SidebarSplit.tsx";\nimport { SessionSearchEntry } from "./SessionSearch.tsx";\n'),
   ("sidebar top", '    {lists !== null && <div className="sidebar-lists">\n', '    {props.machines.some((machine) => machine.id === "local") && <SessionSearchEntry watching={props.watching} />}\n    {lists !== null && <div className="sidebar-lists">\n'))

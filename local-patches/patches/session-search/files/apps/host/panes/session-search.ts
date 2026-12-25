@@ -5,10 +5,11 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { open, type FileHandle } from "node:fs/promises";
+import { open, readFile, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { isSearchAgent, paneOfSession, saysWords, searchTerms, type FoundSession, type SearchAgent, type SearchMessage, type SearchPage, type SearchTarget } from "../../../packages/protocol/session-search.ts";
+import { closeness, isSearchAgent, paneOfSession, saysWords, searchTerms, wholeTerms, type FoundSession, type SearchAgent, type SearchMessage, type SearchPage, type SearchTarget } from "../../../packages/protocol/session-search.ts";
+import { codexIndexedNames } from "../agents/codex/codex-session-labels.ts";
 import type { PaneInfo } from "../../../packages/protocol/runtime-api.ts";
 
 export class SessionSearchError extends Error {
@@ -22,10 +23,13 @@ const CCS_MAX_BYTES = 24 * 1024 * 1024;
 const CCS_AT_ONCE = 3;
 let running = 0;
 
+/** A service starts with a short PATH. */
+export const toolPath = (): string => [process.env["PATH"], ...[".local/bin", ".bun/bin"].map((folder) => join(homedir(), folder)), "/opt/homebrew/bin", "/usr/local/bin"].filter(Boolean).join(":");
+
 export type RunCcs = (args: string[], signal?: AbortSignal) => Promise<unknown>;
 
 export const runCcs: RunCcs = async (args, signal) => {
-  const path = [process.env["PATH"], join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"].filter(Boolean).join(":");
+  const path = toolPath();
   const binary = Bun.which("ccs", { PATH: path });
   if (binary === null) throw new SessionSearchError("ccs_missing", "这台电脑没有安装 ccs，无法搜索会话", 503);
   if (running >= CCS_AT_ONCE) throw new SessionSearchError("busy", "搜索正忙，稍后再试", 503);
@@ -69,6 +73,16 @@ export function cleanLine(value: string): string {
   return value.replace(PICTURE, " ").replace(/\[Image: .*$/, " ").replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, " ").replace(/(^|\s)@\/\S+/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** ccs lists a Codex session by its first words; the name given to it is in Codex's own index. */
+async function named(sessions: FoundSession[], roots: SessionRoots | undefined): Promise<FoundSession[]> {
+  if (roots === undefined || !sessions.some((session) => session.agent === "codex")) return sessions;
+  const names = codexIndexedNames((await readFile(join(roots.codex, "session_index.jsonl"), "utf8").catch(() => "")).split("\n"));
+  return sessions.map((session) => {
+    const name = session.agent === "codex" ? cleanLine(names.get(session.id.toLowerCase()) ?? "").slice(0, 200) : "";
+    return name === "" ? session : { ...session, title: name };
+  });
+}
+
 function found(row: Loose, project: string, line: string): FoundSession | null {
   const id = text(row["session_id"]), agent = row["source"], at = Date.parse(text(row["last_activity"]));
   if (!SESSION_FILE_ID.test(id) || !isSearchAgent(agent) || Number.isNaN(at)) return null;
@@ -76,28 +90,41 @@ function found(row: Loose, project: string, line: string): FoundSession | null {
   return { id, agent, title: cleanLine(text(row["title"])).slice(0, 200) || said.slice(0, 80) || "未命名会话", project, at, text: said.slice(0, 400) };
 }
 
-export async function recentSessions(ccs: RunCcs, signal?: AbortSignal): Promise<FoundSession[]> {
+export async function recentSessions(ccs: RunCcs, roots?: SessionRoots, signal?: AbortSignal): Promise<FoundSession[]> {
   const projects = rows(await ccs(["overview", "--json", "--recent", "200", "--since", "30d"], signal), "projects");
   // a project whose folder is gone has nothing to resume in; a search still finds its sessions to read
-  return projects.filter((project) => { const path = text(project["path"]); return path === "" || isFolder(path); }).flatMap((project) => rows(project, "recent_sessions").flatMap((row) => {
+  return named(projects.filter((project) => { const path = text(project["path"]); return path === "" || isFolder(path); }).flatMap((project) => rows(project, "recent_sessions").flatMap((row) => {
     const said = Array.isArray(row["recent_messages"]) ? row["recent_messages"].filter((item): item is string => typeof item === "string") : [];
     const session = found(row, text(project["name"]), said.map(cleanLine).filter((line) => line !== "" && !NOT_SAID.test(line)).at(-1) ?? "");
     return session === null ? [] : [session];
-  })).sort((one, other) => other.at - one.at);
+  })).sort((one, other) => other.at - one.at), roots);
 }
 
-/** Sessions whose text holds every word; only when there is none, those holding some of them. */
-export async function findSessions(ccs: RunCcs, query: string, project: string | null, signal?: AbortSignal): Promise<FoundSession[]> {
+const ENOUGH = 10;
+/**
+ * Sessions with a message that holds every word, then those that hold them all in different messages; when these are
+ * few, those that hold most. A ccs that does not count the words (before 0.6.6) gives its partial hits only when there is nothing better.
+ */
+export function bestRows(listed: readonly Loose[], total: number): Loose[] {
+  const seen = new Set<unknown>(), held = (row: Loose): number | null => typeof row["keywords_matched"] === "number" ? row["keywords_matched"] : null;
+  const rowsOnce = listed.filter((row) => { const key = `${text(row["source"])}\0${text(row["session_id"])}`; return !seen.has(key) && !!seen.add(key); });
+  const whole = rowsOnce.filter((row) => row["match_mode"] !== "or"), partial = rowsOnce.filter((row) => row["match_mode"] === "or");
+  if (partial.some((row) => held(row) === null)) return whole.length > 0 ? whole : partial;
+  const all = [...whole, ...partial.filter((row) => held(row)! >= total)];
+  return all.length >= ENOUGH || total < 2 ? all : [...all, ...partial.filter((row) => held(row)! < total && held(row)! >= Math.max(1, Math.ceil(total * 0.6)))];
+}
+
+
+export async function findSessions(ccs: RunCcs, query: string, project: string | null, signal?: AbortSignal, roots?: SessionRoots): Promise<FoundSession[]> {
   const terms = searchTerms(query);
   if (terms.length === 0) return [];
-  const listed = rows(await ccs(["search", "--json", "-n", "80", ...(project === null ? [] : ["-p", project]), "--", ...terms], signal), "session_results");
-  const whole = listed.filter((row) => row["match_mode"] !== "or");
-  return (whole.length > 0 ? whole : listed).flatMap((row) => {
+  const answer = await ccs(["search", "--json", "-n", "120", ...(project === null ? [] : ["-p", project]), "--", ...terms], signal), asked = (answer as Loose | null)?.["keywords"], wholes = wholeTerms(query);
+  return named(bestRows(rows(answer, "session_results"), Array.isArray(asked) ? asked.length : terms.length).flatMap((row) => {
     const snippets = rows(row, "matches").map((match) => text(match["snippet"]).replace(/^\.\.\.|\.\.\.$/g, ""));
-    const best = snippets.find((snippet) => saysWords(snippet, terms)) ?? snippets.find((snippet) => terms.every((term) => snippet.toLowerCase().includes(term))) ?? snippets[0] ?? "";
+    const best = snippets.find((snippet) => closeness(snippet, wholes) === 3) ?? snippets.find((snippet) => saysWords(snippet, terms)) ?? snippets.find((snippet) => terms.every((term) => snippet.toLowerCase().includes(term))) ?? snippets[0] ?? "";
     const session = found(row, text(row["project"]), best);
     return session === null ? [] : [session];
-  });
+  }), roots);
 }
 
 // ---- where each agent keeps a session

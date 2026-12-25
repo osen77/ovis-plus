@@ -33,7 +33,7 @@ edit("apps/desktop/src/preload.ts",
 edit("apps/desktop/src/main.ts",
     ('import { homedir, userInfo } from "node:os";\n',
      'import { homedir, userInfo } from "node:os";\n'
-     'import { authorizeUrl, builtFor, pkce, readChoice, redeem, relayEnv, runSetup, START, wantsPhCli, writeChoice, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
+     'import { authorizeUrl, builtFor, pkce, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
     ('const connectPageUrl = pathToFileURL(connectPage).href;\n',
      'const connectPageUrl = pathToFileURL(connectPage).href;\n'
      '// [local patch: protohub-connect] the first start signs in to the ProtoHub this build names and sets OMP up (protohub.ts)\n'
@@ -44,10 +44,12 @@ edit("apps/desktop/src/main.ts",
      '// read by the server (apps/host/relay/service.ts) and by relayPages.ts, which lets the window reach that relay\n'
      'Object.assign(process.env, relayEnv(built, process.env));\n'
      'const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");\n'
+     'const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");\n'
      'let setupOpen = protohub !== null && readChoice(setupChoicePath) === null;\n'
      'let setupState: SetupState = START;\n'
      'let setupGrant: Grant | null = null;\n'
-     'let setupRun = 0;\n', 1),
+     'let setupRun = 0;\n'
+     'let updatesOn = false;\n', 1),
     # the window's page is the setup screen until it is finished or skipped
     ('  if (window && !window.webContents.getURL().startsWith("file:")) void window.loadFile(connectPage);\n',
      '  if (setupOpen) return;\n'
@@ -121,7 +123,14 @@ function startSetup(): void {
     base,
     signIn: () => protohubSignIn(base),
     grant: setupGrant,
-    onGrant: (grant) => { if (mine()) setupGrant = grant; },
+    onGrant: (grant) => {
+      if (!mine()) return;
+      setupGrant = grant;
+      if (grant.updateToken === null) return;
+      try { writeUpdateToken(updateTokenPath, grant.updateToken); } catch (error) { updateLog(`Saving the update sign-in failed: ${message(error)}`); return; }
+      // updates wait for the first sign-in; once they run, they read the new one at their next check
+      if (!updatesOn) void startUpdates();
+    },
     onState: (state) => { if (mine()) setSetup(state); },
   }).then((finished) => {
     if (finished && mine()) setTimeout(() => { if (mine()) closeSetup("connected"); }, 900);
@@ -140,7 +149,23 @@ function showWindow(): void {
      '  ipcMain.handle("ovis:setup", (event) => event.senderFrame?.url === setupPageUrl ? setupState : null);\n'
      '  ipcMain.handle("ovis:setup-agent", (event) => serverPage(event.senderFrame) && readChoice(setupChoicePath) === "connected" ? "omp" : null);\n'
      '  ipcMain.on("ovis:setup-start", (event) => { if (event.senderFrame?.url === setupPageUrl) startSetup(); });\n'
-     '  ipcMain.on("ovis:setup-skip", (event) => { if (event.senderFrame?.url === setupPageUrl) closeSetup("skipped"); });\n', 1))
+     '  ipcMain.on("ovis:setup-skip", (event) => { if (event.senderFrame?.url === setupPageUrl) closeSetup("skipped"); });\n', 1),
+    # a build for a ProtoHub updates from there alone, as the person who signed in
+    ('channel: staging ? "stable" : updateChannel(process.env, stateDir, app.getVersion()) });\n',
+     'channel: staging || protohub !== null ? "stable" : updateChannel(process.env, stateDir, app.getVersion()) });\n', 1),
+    ('    updateLog(`Updates are off: ${plan.reason}.`);\n    return;\n  }\n',
+     '    updateLog(`Updates are off: ${plan.reason}.`);\n    return;\n  }\n'
+     '  // [local patch: protohub-connect] OVIS_UPDATE_URL names another feed, which is not shown the sign-in\n'
+     '  const fromProtohub = protohub !== null && plan.feed === null;\n'
+     '  if (fromProtohub && readUpdateToken(updateTokenPath) === null) {\n'
+     '    updateLog("Updates are off until the first sign-in to ProtoHub.");\n'
+     '    return;\n'
+     '  }\n'
+     '  if (updatesOn) return;\n'
+     '  updatesOn = true;\n', 1),
+    ('      setAppCheck({ is: "checking" });\n',
+     '      if (fromProtohub) autoUpdater.requestHeaders = { authorization: `Bearer ${readUpdateToken(updateTokenPath) ?? ""}` };\n'
+     '      setAppCheck({ is: "checking" });\n', 1))
 
 # the setup guide starts on the agent that was just set up, not on another one found here
 edit("apps/web/src/components/SetupGuide.tsx",
@@ -171,6 +196,20 @@ edit("apps/desktop/scripts/build.ts",
      '  // Open Anyway; the hardened runtime would refuse Electron\'s own framework under it, there being no team to match\n'
      '  if (platform === "mac" && !process.env["CSC_LINK"] && !process.env["CSC_NAME"]) args.push("-c.mac.identity=-", "-c.mac.hardenedRuntime=false");\n'
      '  const staging = platform === "mac" && process.env["OVIS_BUILD_STAGING"] === "1";\n', 1),
+    # its updates come from there too, unless the build names a feed
+    ('  const feed = updateFeed(process.env, staging);\n',
+     '  const hub = checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? "");\n'
+     '  const feed = updateFeed(process.env, staging) ?? (hub?.startsWith("https:") ? hub + UPDATES_PATH : null);\n', 1),
+    # the updater compares numbers, and a change to the patches alone leaves package.json's as it is
+    ('  const args = [join(repo, "node_modules", ".bin", `electron-builder',
+     '  const release = process.env["OVIS_BUILD_VERSION"]?.trim() || version;\n'
+     '  if (!/^\\d+\\.\\d+\\.\\d+$/.test(release)) throw new Error(`OVIS_BUILD_VERSION must be numbers as in 0.5.19001, not ${release}`);\n'
+     '  const args = [join(repo, "node_modules", ".bin", `electron-builder', 1),
+    ('`-c.extraMetadata.version=${version}`, `-c.${platform}.artifactName=Ovis-${platform}',
+     '`-c.extraMetadata.version=${release}`, `-c.${platform}.artifactName=Ovis-${release === version ? "" : `${release}-`}${platform}', 1),
+    ('const target = hostTarget();\n',
+     '// [local patch: protohub-connect] an Apple silicon Mac builds for Intel too: OVIS_BUILD_ARCH=x64 (Rosetta runs the staged helper for its check)\n'
+     'const target = hostTarget(process.platform, process.env["OVIS_BUILD_ARCH"]?.trim() || process.arch);\n', 1),
     ('import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";\n',
-     'import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";\nimport { checkedUrl, originOf, PROTOHUB_FILE } from "../src/protohub.ts";\n', 1))
+     'import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";\nimport { checkedUrl, originOf, PROTOHUB_FILE, UPDATES_PATH } from "../src/protohub.ts";\n', 1))
 PY

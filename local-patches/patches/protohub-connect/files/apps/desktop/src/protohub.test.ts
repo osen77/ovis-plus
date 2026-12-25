@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error no types (protohub.ts)
 import * as yaml from "js-yaml";
-import { authorizeUrl, builtFor, checkedUrl, findOmp, mergeModels, pkce, PROTOHUB_FILE, readChoice, readGrant, relayEnv, runSetup, settingsToWrite, versionAtLeast, wantsPhCli, writeChoice, type Ran, type SetupHost, type SetupState } from "./protohub.ts";
+import { authorizeUrl, builtFor, checkedUrl, findOmp, mergeModels, pkce, PROTOHUB_FILE, readChoice, readGrant, readUpdateToken, relayEnv, runSetup, settingsToWrite, versionAtLeast, wantsPhCli, writeChoice, writeUpdateToken, type Ran, type SetupHost, type SetupState } from "./protohub.ts";
 
 const load = (yaml as { load(text: string): any }).load;
 let home = "";
@@ -73,6 +73,20 @@ it("leaves the settings the person made, and moves on only the roles that name t
   const wanted = { hideThinkingBlock: true, "providers.cacheRetention": "long", modelRoles: { default: "toolpai/new", slow: "toolpai/slow" } };
   const written = Object.fromEntries(settingsToWrite(wanted, { hideThinkingBlock: false, modelRoles: { default: "mine/model", slow: "toolpai/old" } }));
   expect(written).toEqual({ "providers.cacheRetention": "long", modelRoles: { default: "mine/model", slow: "toolpai/slow" }, "startup.setupWizard": false });
+});
+
+it("keeps the update sign-in for this person alone, and takes nothing that is not one", () => {
+  const token = `ovu_37_${"a".repeat(64)}`;
+  expect(readGrant(answer()).updateToken).toBeNull();
+  expect(readGrant(answer({ updateToken: token })).updateToken).toBe(token);
+  expect(() => readGrant(answer({ updateToken: `${token}\r\nx-other: 1` }))).toThrow("更新凭据");
+  const path = join(home, "state", "update-token");
+  expect(readUpdateToken(path)).toBeNull();
+  writeUpdateToken(path, token);
+  expect(readUpdateToken(path)).toBe(token);
+  if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+  writeFileSync(path, "fbat_something");
+  expect(readUpdateToken(path)).toBeNull();
 });
 
 it("compares versions by number", () => {

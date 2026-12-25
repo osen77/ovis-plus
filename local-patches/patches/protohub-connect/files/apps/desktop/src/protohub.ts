@@ -73,6 +73,24 @@ export function writeChoice(path: string, choice: Choice): void {
   writeFileSync(path, JSON.stringify({ choice }));
 }
 
+/**
+ * What a signed-in app shows the ProtoHub to read its update files (UPDATES_PATH): it opens those and nothing else.
+ * Kept apart from the choice, so an install that failed after the sign-in still leaves an app that updates.
+ */
+export const UPDATES_PATH = "/api/connect/ovis/updates";
+const UPDATE_TOKEN = /^ovu_\d{1,20}_[0-9a-f]{64}$/;
+export function readUpdateToken(path: string): string | null {
+  try {
+    const token = readFileSync(path, "utf8").trim();
+    return UPDATE_TOKEN.test(token) ? token : null;
+  } catch { return null; }
+}
+export function writeUpdateToken(path: string, token: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.tmp`, `${token}\n`, { mode: 0o600 });
+  renameSync(`${path}.tmp`, path);
+}
+
 export interface Pkce { verifier: string; challenge: string; state: string }
 export function pkce(): Pkce {
   const verifier = randomBytes(32).toString("base64url");
@@ -83,16 +101,17 @@ export function authorizeUrl(base: string, redirectUri: string, { challenge, sta
   return `${base}/connect/ovis?${new URLSearchParams({ redirect_uri: redirectUri, state, code_challenge: challenge })}`;
 }
 
-export interface Grant { username: string; apiKey: string; provider: Json; settings: Json; models: string[]; phCliToken: string | null }
+export interface Grant { username: string; apiKey: string; provider: Json; settings: Json; models: string[]; phCliToken: string | null; updateToken: string | null }
 
 /** What the ProtoHub handed over, kept to the names known here; anything unexpected is refused, not passed on to OMP. */
 export function readGrant(value: unknown): Grant {
   const bad = (what: string) => new Error(`ProtoHub 返回的配置不对：${what}`);
   if (!isRecord(value)) throw bad("不是对象");
-  const { username, apiKey, setup, phCliToken = null } = value;
+  const { username, apiKey, setup, phCliToken = null, updateToken = null } = value;
   // OMP runs a key that starts with "!" as a command: only plain keys
   if (typeof apiKey !== "string" || !/^[A-Za-z0-9._-]{8,512}$/.test(apiKey)) throw bad("密钥");
   if (phCliToken !== null && (typeof phCliToken !== "string" || !/^fbat_[A-Za-z0-9_-]{8,512}$/.test(phCliToken))) throw bad("ph-cli 令牌");
+  if (updateToken !== null && (typeof updateToken !== "string" || !UPDATE_TOKEN.test(updateToken))) throw bad("更新凭据");
   if (!isRecord(setup) || !isRecord(setup["provider"]) || !isRecord(setup["settings"])) throw bad("setup");
   const config = setup["provider"]["config"];
   if (setup["provider"]["id"] !== PROVIDER || !isRecord(config)) throw bad("provider");
@@ -108,6 +127,7 @@ export function readGrant(value: unknown): Grant {
     settings,
     models: [...new Set(Object.values(roles) as string[])].map((model) => model.slice(PROVIDER.length + 1)),
     phCliToken,
+    updateToken,
   };
 }
 

@@ -6,7 +6,7 @@ import { stageServerArtifact } from "../../../scripts/server-artifact.ts";
 import { BUN_LICENSE, download, HC, HC_VERSION, hostTarget, sha256, type Pinned } from "./runtimes.ts";
 import { thirdPartyLicenses } from "./third-party.ts";
 import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";
-import { checkedUrl, originOf, PROTOHUB_FILE } from "../src/protohub.ts";
+import { checkedUrl, originOf, PROTOHUB_FILE, UPDATES_PATH } from "../src/protohub.ts";
 
 const here = resolve(import.meta.dir, "..");
 const repo = resolve(here, "..", "..");
@@ -40,7 +40,8 @@ if (step === "stage-feed") {
   console.log(`changed=${changed}`);
   process.exit(0);
 }
-const target = hostTarget();
+// [local patch: protohub-connect] an Apple silicon Mac builds for Intel too: OVIS_BUILD_ARCH=x64 (Rosetta runs the staged helper for its check)
+const target = hostTarget(process.platform, process.env["OVIS_BUILD_ARCH"]?.trim() || process.arch);
 const windows = target === "win32-x64";
 const exe = windows ? ".exe" : "";
 const cache = join(here, ".cache", target);
@@ -190,13 +191,16 @@ async function dist(): Promise<void> {
   const platform = os === "darwin" ? "mac" : windows ? "win" : "linux";
   // the CPU written out, since electron-builder's ${arch} says x86_64 in an AppImage's name and amd64 in a deb's
   // the app is a workspace of the checkout, whose one install puts electron-builder in the root node_modules
-  const args = [join(repo, "node_modules", ".bin", `electron-builder${windows ? ".exe" : ""}`), `--${platform}`, `--${arch}`, "--publish", "never", `-c.extraMetadata.version=${version}`, `-c.${platform}.artifactName=Ovis-${platform}-${arch}.\${ext}`];
+  const release = process.env["OVIS_BUILD_VERSION"]?.trim() || version;
+  if (!/^\d+\.\d+\.\d+$/.test(release)) throw new Error(`OVIS_BUILD_VERSION must be numbers as in 0.5.19001, not ${release}`);
+  const args = [join(repo, "node_modules", ".bin", `electron-builder${windows ? ".exe" : ""}`), `--${platform}`, `--${arch}`, "--publish", "never", `-c.extraMetadata.version=${release}`, `-c.${platform}.artifactName=Ovis-${release === version ? "" : `${release}-`}${platform}-${arch}.\${ext}`];
   // [local patch: protohub-connect] with no Developer ID named, no certificate at all: electron-builder would take an
   // Apple Development one from the keychain, whose name is its owner's e-mail. An ad-hoc seal is whole, so macOS offers
   // Open Anyway; the hardened runtime would refuse Electron's own framework under it, there being no team to match
   if (platform === "mac" && !process.env["CSC_LINK"] && !process.env["CSC_NAME"]) args.push("-c.mac.identity=-", "-c.mac.hardenedRuntime=false");
   const staging = platform === "mac" && process.env["OVIS_BUILD_STAGING"] === "1";
-  const feed = updateFeed(process.env, staging);
+  const hub = checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? "");
+  const feed = updateFeed(process.env, staging) ?? (hub?.startsWith("https:") ? hub + UPDATES_PATH : null);
   if (feed) {
     if (new URL(feed).protocol !== "https:") throw new Error(`${staging ? "OVIS_PREVIEW_FEED" : "OVIS_UPDATE_FEED"} must be an https address`);
     args.push("-c.publish.provider=generic", `-c.publish.url=${feed}`);

@@ -136,6 +136,17 @@ bun scripts/build.ts
 
 后两行是手机连接用的自建中继，可以不写。中继用 `local-patches/relay-host/install.sh` 装在一台 Mac 上，它只听本机端口，HTTPS 反代要自己配。中继只转发端到端加密的内容。升级 Ovis 后要重跑一次，手机页面得和电脑端同一版。
 
+### 发布和自动更新
+
+指定了 ProtoHub 的构建也从那里更新：登录时拿到一枚只能下更新包的凭据，启动时和之后每小时检查一次，下好后点「重启更新」或退出时换上。它不读上游的更新源。
+
+```bash
+local-patches/publish-desktop.sh            # Apple 芯片和 Intel 一起打包、检查、发布
+local-patches/publish-desktop.sh --dry-run  # 只打包和检查
+```
+
+地址和证书名写在 `~/.config/ovis-plus/desktop.env`，格式见脚本开头。版本号自动递增，0.5.19 的第一次发布是 0.5.19001。每一版必须用同一张证书签名，换了证书，装过的人就更新不了；脚本发现签名身份变了会停下。
+
 `ph-cli` 没有 Windows 版，Windows 上会跳过这一步。
 
 ## 已知限制

@@ -24,7 +24,7 @@ import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink
 import { openOutside, opensOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { homedir, userInfo } from "node:os";
-import { authorizeUrl, builtFor, pkce, readChoice, redeem, relayEnv, runSetup, START, wantsPhCli, writeChoice, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
+import { authorizeUrl, builtFor, pkce, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
 import { commandState, installCommand, READ_TERMINAL_PATH, readMacShellPath, SHELL_PATH_SCRIPT, shellPath, writeLauncher, type CommandHost } from "./terminalCommand.ts";
 import { readStagingProfile } from "./stagingProfile.ts";
 import { APP_SESSION, APP_SESSION_FILE, SHARED_SESSION } from "../../../packages/hc/app-session.ts";
@@ -106,10 +106,12 @@ const protohub = built.url;
 // read by the server (apps/host/relay/service.ts) and by relayPages.ts, which lets the window reach that relay
 Object.assign(process.env, relayEnv(built, process.env));
 const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");
+const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");
 let setupOpen = protohub !== null && readChoice(setupChoicePath) === null;
 let setupState: SetupState = START;
 let setupGrant: Grant | null = null;
 let setupRun = 0;
+let updatesOn = false;
 const preload = join(app.getAppPath(), "out", "preload.js");
 const appIconPath = desktopAppIconPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() });
 let iconTone: DesktopIconTone = process.platform === "darwin" ? "dark" : "light";
@@ -395,7 +397,14 @@ function startSetup(): void {
     base,
     signIn: () => protohubSignIn(base),
     grant: setupGrant,
-    onGrant: (grant) => { if (mine()) setupGrant = grant; },
+    onGrant: (grant) => {
+      if (!mine()) return;
+      setupGrant = grant;
+      if (grant.updateToken === null) return;
+      try { writeUpdateToken(updateTokenPath, grant.updateToken); } catch (error) { updateLog(`Saving the update sign-in failed: ${message(error)}`); return; }
+      // updates wait for the first sign-in; once they run, they read the new one at their next check
+      if (!updatesOn) void startUpdates();
+    },
     onState: (state) => { if (mine()) setSetup(state); },
   }).then((finished) => {
     if (finished && mine()) setTimeout(() => { if (mine()) closeSetup("connected"); }, 900);
@@ -1027,11 +1036,19 @@ async function startUpdates(): Promise<void> {
   };
   const options = { packaged: app.isPackaged, env: process.env, platform: process.platform, builtWithFeed: existsSync(join(process.resourcesPath, "app-update.yml")), linuxPackage, execPath: process.execPath, writable };
   // a staging (preview) build reads only the preview feed it was built with: the beta channel would swap in the public beta feed
-  let plan = updatePlan({ ...options, channel: staging ? "stable" : updateChannel(process.env, stateDir, app.getVersion()) });
+  let plan = updatePlan({ ...options, channel: staging || protohub !== null ? "stable" : updateChannel(process.env, stateDir, app.getVersion()) });
   if (!plan.enabled) {
     updateLog(`Updates are off: ${plan.reason}.`);
     return;
   }
+  // [local patch: protohub-connect] OVIS_UPDATE_URL names another feed, which is not shown the sign-in
+  const fromProtohub = protohub !== null && plan.feed === null;
+  if (fromProtohub && readUpdateToken(updateTokenPath) === null) {
+    updateLog("Updates are off until the first sign-in to ProtoHub.");
+    return;
+  }
+  if (updatesOn) return;
+  updatesOn = true;
   // a release build has no Get beta updates switch: a beta build records its channel so the release it updates to keeps it
   if (!staging) {
     try { if (keepBetaChannel(process.env, stateDir, app.getVersion())) updateLog("This beta build follows the betas: saved to update-channel."); }
@@ -1116,6 +1133,7 @@ async function startUpdates(): Promise<void> {
     // not once the app is on its way out: a download that fails then empties the folder the install reads
     if (quitting) return Promise.resolve();
     checking ??= (async () => {
+      if (fromProtohub) autoUpdater.requestHeaders = { authorization: `Bearer ${readUpdateToken(updateTokenPath) ?? ""}` };
       setAppCheck({ is: "checking" });
       let outcome: CheckOutcome = { is: "latest" };
       // the next feed only when this one has nothing newer (updates.ts checkFeeds); the feeds this check began with, whatever a switch sets meanwhile

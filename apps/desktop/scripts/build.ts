@@ -191,6 +191,10 @@ async function dist(): Promise<void> {
   // the CPU written out, since electron-builder's ${arch} says x86_64 in an AppImage's name and amd64 in a deb's
   // the app is a workspace of the checkout, whose one install puts electron-builder in the root node_modules
   const args = [join(repo, "node_modules", ".bin", `electron-builder${windows ? ".exe" : ""}`), `--${platform}`, `--${arch}`, "--publish", "never", `-c.extraMetadata.version=${version}`, `-c.${platform}.artifactName=Ovis-${platform}-${arch}.\${ext}`];
+  // [local patch: protohub-connect] with no Developer ID named, no certificate at all: electron-builder would take an
+  // Apple Development one from the keychain, whose name is its owner's e-mail. An ad-hoc seal is whole, so macOS offers
+  // Open Anyway; the hardened runtime would refuse Electron's own framework under it, there being no team to match
+  if (platform === "mac" && !process.env["CSC_LINK"] && !process.env["CSC_NAME"]) args.push("-c.mac.identity=-", "-c.mac.hardenedRuntime=false");
   const staging = platform === "mac" && process.env["OVIS_BUILD_STAGING"] === "1";
   const feed = updateFeed(process.env, staging);
   if (feed) {

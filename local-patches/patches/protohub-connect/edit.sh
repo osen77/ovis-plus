@@ -165,6 +165,12 @@ edit("apps/desktop/scripts/build.ts",
      '    writeFileSync(join(stage, PROTOHUB_FILE), JSON.stringify(named));\n'
      '    cpSync(join(here, "omp"), join(stage, "omp"), { recursive: true });\n    const ccs = join(repo, "scripts", "install-ccs.sh");\n    if (existsSync(ccs)) cpSync(ccs, join(stage, "omp", "install-ccs.sh"));\n'
      '  }\n', 1),
+    ('  const staging = platform === "mac" && process.env["OVIS_BUILD_STAGING"] === "1";\n',
+     '  // [local patch: protohub-connect] with no Developer ID named, no certificate at all: electron-builder would take an\n'
+     '  // Apple Development one from the keychain, whose name is its owner\'s e-mail. An ad-hoc seal is whole, so macOS offers\n'
+     '  // Open Anyway; the hardened runtime would refuse Electron\'s own framework under it, there being no team to match\n'
+     '  if (platform === "mac" && !process.env["CSC_LINK"] && !process.env["CSC_NAME"]) args.push("-c.mac.identity=-", "-c.mac.hardenedRuntime=false");\n'
+     '  const staging = platform === "mac" && process.env["OVIS_BUILD_STAGING"] === "1";\n', 1),
     ('import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";\n',
      'import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";\nimport { checkedUrl, originOf, PROTOHUB_FILE } from "../src/protohub.ts";\n', 1))
 PY

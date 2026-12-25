@@ -19,7 +19,7 @@ mkdir "$tmp/src"; git archive "$rev" | tar x -C "$tmp/src"
 (cd "$tmp/src" && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd "$tmp/src" && find "$root/local-patches/patches" -name '*.test.ts*' | sed 's|.*/files/|./|' | OVIS_STATE_DIR="$tmp/state" xargs bun test)
 rm -rf "$tmp/src/node_modules" "$tmp/src/dist" "$tmp/src/.tsbuild"
-mkdir "$tmp/keep"; cp -R README.md local-patches "$tmp/keep/"
+mkdir -p "$tmp/keep/docs"; cp -R README.md local-patches "$tmp/keep/"; cp -R docs/plus "$tmp/keep/docs/"
 git rm -rqf . ; cp -R "$tmp/src/." .
 mv README.md README.upstream.md; rm -rf .github      # 上游的自动任务不在这里跑
 cp -R "$tmp/keep/." .

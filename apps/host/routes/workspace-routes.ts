@@ -20,6 +20,7 @@ import { FileSafetyError } from "../services/files/fs-safety.ts";
 import { HerdrError, paneClose, sessionSnapshot, tabCreate, tabMove, tabRename, workspaceCreate, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
+import { nameFollows } from "../panes/session-manage.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { GitStartError, cloneRepository, fetchRefInRepo, listOpenPullRequests, resolveGitTarget, type OpenWorkspaceContext } from "../services/files/git-start.ts";
 import { readWorkspaceSessionPrRefs, type SessionConversationReader } from "../services/files/session-prs.ts";
@@ -684,6 +685,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         if (label === "") return badRequest("missing_label", "label is required");
         if (label.length > MAX_LABEL_CHARS) return badRequest("label_too_long", `label must be at most ${MAX_LABEL_CHARS} characters`);
         await tabRename(payload.tab_id, label);
+        void nameFollows({ tab: payload.tab_id }, label);
         // no pane event follows a rename, so the clients are told here
         broadcastAll({ type: "session-changed" });
       } else {

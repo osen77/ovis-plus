@@ -20,6 +20,7 @@ import { ompScreenContext } from "../agents/omp/omp-status.ts";
 import { PasteImageError, readImageBody, savePaneImage } from "../services/files/paste.ts";
 import { CLAUDE_REWIND_OPEN_MESSAGE } from "../dialogs/claude.ts";
 import { expandedDirectory } from "../services/files/directories.ts";
+import { nameFollows } from "../panes/session-manage.ts";
 import { ConversationDiagnostics } from "../panes/conversation-diagnostics.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
 
@@ -115,6 +116,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     if (typeof payload.label !== "string") return badRequest("missing_label", "label is required");
     try {
       await paneRename(payload.pane_id, payload.label.length === 0 ? null : payload.label);
+      void nameFollows({ pane: payload.pane_id }, payload.label);
       return jsonResponse({ ok: true });
     } catch (error) {
       return errorResponse(error);

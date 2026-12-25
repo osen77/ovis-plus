@@ -1,15 +1,18 @@
 /** Local patch: finds a session of this PC and opens it: its pane when it has one, else its own agent on the same session. */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Pencil, Search, Trash2, X } from "lucide-react";
+import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { host } from "../lib/host.ts";
 import { isImeComposingKey } from "../lib/ime.ts";
-import { AGENT_NAMES, fetchFound, fetchTarget, fromHit, rankedProjects, resumeAgent, scheduledIds, searchGroups, searchTerms, shownSessions, when, type FoundSession, type Resumed, type ShownSession } from "../lib/sessionSearch.ts";
+import { AGENT_NAMES, deleteStored, fetchFound, fetchTarget, fromHit, isManagedAgent, rankedProjects, renameStored, resumeAgent, scheduledIds, searchGroups, searchTerms, shownSessions, wholeTerms, when, type FoundSession, type Resumed, type ShownSession } from "../lib/sessionSearch.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { AgentMark } from "./AgentMark.tsx";
-import { readRecent, recentStore } from "./SessionSearch.tsx";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { changeRecent, readRecent, recentStore } from "./SessionSearch.tsx";
 import { Marked, SessionSearchPreview } from "./SessionSearchPreview.tsx";
 import { UiDialog } from "./ui/Dialog.tsx";
+import { UiMenu, UiMenuContent, UiMenuItem, UiMenuTrigger } from "./ui/Menu.tsx";
 
 const CHIPS = 5, TYPING_MS = 140, FOUND_KEPT_MS = 60_000;
 const NO_SESSIONS: readonly FoundSession[] = [];
@@ -17,20 +20,61 @@ const NO_SESSIONS: readonly FoundSession[] = [];
 const foundKept = new Map<string, { at: number; sessions: FoundSession[] }>();
 const resumed = new Map<string, Resumed>();
 
+type Change = (sessions: readonly FoundSession[]) => FoundSession[];
+const titled = (id: string, title: string): Change => (sessions) => sessions.map((session) => session.id === id ? { ...session, title } : session);
+const without = (id: string): Change => (sessions) => sessions.filter((session) => session.id !== id);
+
 const said = (reason: unknown): string => reason instanceof Error ? reason.message : String(reason);
 
-interface RowProps { id: string; session: ShownSession; picked: boolean; busy: boolean; terms: readonly string[]; showProject: boolean; lead: number; now: number; onPick: (id: string) => void; onOpen: (session: ShownSession) => void }
-const Row = memo(function Row({ id, session, picked, busy, terms, showProject, lead, now, onPick, onOpen }: RowProps) {
-  const time = when(session.at, now);
-  return <div id={id} role="option" aria-selected={picked} data-id={session.id} className={`ssearch-row${picked ? " is-picked" : ""}${session.pane !== null ? " is-open" : ""}${busy ? " is-busy" : ""}`}
-    onMouseMove={() => { if (!picked) onPick(session.id); }} onClick={() => onOpen(session)}>
+/** What a row is being changed by: its menu, or the field its title turned into. */
+type Acting = { id: string; by: "menu" | "name" | "delete" };
+interface RowProps { id: string; session: ShownSession; picked: boolean; busy: boolean; terms: readonly string[]; showProject: boolean; lead: number; now: number; onPick: (id: string) => void; onOpen: (session: ShownSession) => void; acting: Acting | null; onAct: (acting: Acting | null) => void; onName: (session: ShownSession, title: string) => void }
+const ITEM = "gap-[var(--space-2)] [&_svg]:w-4 [&_svg]:h-4";
+
+/** Enter and leaving the field keep the name, Escape does not. */
+function NameField({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
+  const done = useRef(false);
+  const finish = (value: string | null): void => {
+    if (done.current) return;
+    done.current = true;
+    const name = value?.trim() ?? "";
+    onDone(name === "" || name === title ? null : name);
+  };
+  return <input className="ssearch-rename" aria-label="会话标题" autoFocus defaultValue={title.slice(0, MAX_LABEL_CHARS)} maxLength={MAX_LABEL_CHARS} enterKeyHint="done" autoComplete="off"
+    onFocus={(event) => event.currentTarget.select()} onClick={(event) => event.stopPropagation()} onBlur={(event) => finish(event.currentTarget.value)}
+    onKeyDown={(event) => {
+      event.stopPropagation();
+      if (isImeComposingKey(event)) return;
+      if (event.key === "Enter") { event.preventDefault(); finish(event.currentTarget.value); }
+      if (event.key === "Escape") { event.preventDefault(); finish(null); }
+    }} />;
+}
+
+const Row = memo(function Row({ id, session, picked, busy, terms, showProject, lead, now, onPick, onOpen, acting, onAct, onName }: RowProps) {
+  const time = when(session.at, now), naming = acting?.by === "name";
+  // the item that was chosen takes the focus, not the button the menu came from
+  const chosen = useRef(false);
+  const choose = (by: "name" | "delete"): void => { chosen.current = true; onAct({ id: session.id, by }); };
+  return <div id={id} role="option" aria-selected={picked} data-id={session.id} className={`ssearch-row${picked ? " is-picked" : ""}${session.pane !== null ? " is-open" : ""}${busy ? " is-busy" : ""}${acting ? " is-acting" : ""}`}
+    onMouseMove={() => { if (!picked) onPick(session.id); }} onClick={() => { if (!naming) onOpen(session); }}>
     <span className="ssearch-mark" title={AGENT_NAMES[session.agent]}><AgentMark agent={session.agent} size={18} /></span>
     <span className="ssearch-copy">
-      <span className="ssearch-name"><span className="ssearch-title"><Marked text={session.title} terms={terms} /></span>{session.pane !== null && <span className="ssearch-opened">已打开</span>}</span>
+      <span className="ssearch-name">{naming ? <NameField title={session.title} onDone={(title) => { onAct(null); if (title !== null) onName(session, title); }} />
+        : <span className="ssearch-title"><Marked text={session.title} terms={terms} /></span>}{!naming && session.pane !== null && <span className="ssearch-opened">已打开</span>}</span>
       <span className="ssearch-line">{showProject && <span className="ssearch-project">{session.project}</span>}<time>{time}</time><span className="ssearch-said"><Marked text={fromHit(session.text, terms, lead)} terms={terms} /></span></span>
     </span>
     <span className="ssearch-side"><time title={new Date(session.at).toLocaleString()}>{time}</time>
       <span className="ssearch-act">{busy ? <><i className="ssearch-spin" />恢复中</> : session.pane !== null ? "前往" : "继续"}</span></span>
+    {/* its menu is drawn elsewhere, but its clicks and keys would still reach the row and the list */}
+    <span className="ssearch-more" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+      {isManagedAgent(session.agent) && <UiMenu open={acting?.by === "menu"} onOpenChange={(open) => { if (open) { chosen.current = false; onAct({ id: session.id, by: "menu" }); } else if (!chosen.current) onAct(null); }}>
+        <UiMenuTrigger aria-label="更多操作"><Ellipsis aria-hidden="true" /></UiMenuTrigger>
+        <UiMenuContent overModal aria-label="更多操作" finalFocus={() => !chosen.current} onBack={() => onAct(null)}>
+          <UiMenuItem className={ITEM} onClick={() => choose("name")}><Pencil aria-hidden="true" />重命名</UiMenuItem>
+          <UiMenuItem className={ITEM} tone="danger" disabled={session.pane !== null} onClick={() => choose("delete")}><Trash2 aria-hidden="true" />{session.pane !== null ? "删除（先关闭标签）" : "删除"}</UiMenuItem>
+        </UiMenuContent>
+      </UiMenu>}
+    </span>
   </div>;
 });
 
@@ -58,6 +102,7 @@ export function SessionSearchPanel({ panes, paused, onClose, onSelect, onStarted
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [fault, setFault] = useState<{ id: string; text: string; pane?: string } | null>(null);
+  const [acting, setActing] = useState<Acting | null>(null);
   const now = useMemo(() => Date.now(), [recent, found, panes]);
 
   useEffect(() => {
@@ -68,8 +113,10 @@ export function SessionSearchPanel({ panes, paused, onClose, onSelect, onStarted
     return () => { gone = true; recentStore.told.delete(setRecent); };
   }, [retry]);
 
-  const terms = useMemo(() => searchTerms(query), [query]);
-  const words = terms.join(" "), key = `${project ?? ""}\0${words}`;
+  const typedWords = useMemo(() => wholeTerms(query), [query]);
+  // what is marked: the words as typed, else their pieces
+  const terms = useMemo(() => [...new Set([...typedWords, ...searchTerms(query)])], [query, typedWords]);
+  const words = typedWords.join(" "), key = `${project ?? ""}\0${words}`;
   useEffect(() => {
     if (words === "") return;
     const kept = foundKept.get(key);
@@ -102,8 +149,8 @@ export function SessionSearchPanel({ panes, paused, onClose, onSelect, onStarted
       const known = titles.get(session.id);
       return known ? { ...session, title: known.title } : session;
     });
-    return searchGroups({ sessions: all, found: hits, terms, project, scheduled: withScheduled });
-  }, [all, recent, answered, panes, now, terms, project, withScheduled]);
+    return searchGroups({ sessions: all, found: hits, words: typedWords, project, scheduled: withScheduled });
+  }, [all, recent, answered, panes, now, typedWords, project, withScheduled]);
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
   const at = Math.max(0, rows.findIndex((row) => row.id === picked));
   const current = rows[at];
@@ -162,6 +209,31 @@ export function SessionSearchPanel({ panes, paused, onClose, onSelect, onStarted
     }
   }, [onClose, onSelect, onStarted]);
 
+  // every list that shows the session: the recent one, and what past searches found
+  const change = useCallback((how: Change): void => {
+    changeRecent(how);
+    for (const kept of foundKept.values()) kept.sessions = how(kept.sessions);
+    if (alive.current) setFound((was) => was && { ...was, sessions: how(was.sessions) });
+  }, []);
+  const name = useCallback((session: ShownSession, title: string): void => {
+    setFault(null);
+    change(titled(session.id, title));
+    if (wide) input.current?.focus({ preventScroll: true });
+    renameStored(session, title).catch((reason: unknown) => {
+      change(titled(session.id, session.title));
+      if (alive.current) setFault({ id: session.id, text: said(reason) });
+    });
+  }, [change, wide]);
+  // a menu or a field keeps its row while the pointer passes over others
+  const held = useRef(false);
+  held.current = acting !== null;
+  const pick = useCallback((id: string): void => { if (!held.current) setPicked(id); }, []);
+  const act = useCallback((next: Acting | null): void => {
+    if (next !== null) setPicked(next.id);
+    setActing(next);
+  }, []);
+  const doomed = acting?.by === "delete" ? rows.find((row) => row.id === acting.id) : undefined;
+
   const onKeyDown = (event: ReactKeyboardEvent): void => {
     if (isImeComposingKey(event)) return;
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length > 0) {
@@ -182,7 +254,7 @@ export function SessionSearchPanel({ panes, paused, onClose, onSelect, onStarted
   const failure = words !== "" ? answered?.error : recent === null ? recentError : null;
   // the pointer resting where rows scroll past under it does not pick them (Row's onMouseMove needs a move)
   let index = 0;
-  return <UiDialog open paused={paused} onClose={onClose} onEscape={clear} sheetGrip={false} initialFocus={input} aria-label="搜索会话" className="ssearch" scrimClassName="ssearch-scrim" onKeyDown={onKeyDown}>
+  return <><UiDialog open paused={paused || doomed !== undefined} onClose={onClose} onEscape={() => { if (acting !== null) { setActing(null); return true; } return clear(); }} sheetGrip={false} initialFocus={input} aria-label="搜索会话" className="ssearch" scrimClassName="ssearch-scrim" onKeyDown={onKeyDown}>
     <div className="ssearch-head">
       <Search aria-hidden="true" />
       <input ref={input} type="search" role="combobox" aria-expanded="true" aria-controls={`${base}-list`} aria-activedescendant={current ? rowAt(at) : undefined} aria-label="搜索会话" placeholder="搜索会话" value={typed}
@@ -202,7 +274,7 @@ export function SessionSearchPanel({ panes, paused, onClose, onSelect, onStarted
         {groups.map((group) => <div key={group.key} role="group" aria-label={group.label}>
           <div className="ssearch-group" aria-hidden="true">{group.label}</div>
           {group.rows.map((session) => { const place = index++; return <div key={session.id} role="presentation">
-            <Row id={rowAt(place)} session={session} picked={place === at} busy={busy === session.id} terms={terms} showProject={project === null} lead={wide ? 10 : 3} now={now} onPick={setPicked} onOpen={open} />
+            <Row id={rowAt(place)} session={session} picked={place === at} busy={busy === session.id} terms={terms} showProject={project === null} lead={wide ? 10 : 3} now={now} onPick={pick} onOpen={open} acting={acting?.id === session.id ? acting : null} onAct={act} onName={name} />
             {fault?.id === session.id && <p className="ssearch-fault" role="alert">{fault.text}{fault.pane !== undefined && <button type="button" onClick={() => { onClose(); onSelect(fault.pane!, "terminal"); }}>查看终端</button>}</p>}
           </div>; })}
         </div>)}
@@ -213,5 +285,7 @@ export function SessionSearchPanel({ panes, paused, onClose, onSelect, onStarted
       </div>
       {wide && <SessionSearchPreview rows={rows} at={at} terms={terms} />}
     </div>
-  </UiDialog>;
+  </UiDialog>
+  {doomed && <ConfirmDialog title="删除会话？" body={`「${doomed.title}」删除后无法恢复。${doomed.agent === "claude" ? "如果开启了 ccs 同步，其他电脑上的也会删除。" : ""}`} confirmLabel="删除" onClose={() => setActing(null)}
+    onConfirm={async () => { await deleteStored(doomed); setPicked(rows[at + 1]?.id ?? rows[at - 1]?.id ?? null); change(without(doomed.id)); setActing(null); }} />}</>;
 }

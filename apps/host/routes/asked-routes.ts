@@ -120,8 +120,8 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
   if (sideQuestionResponse) return sideQuestionResponse;
 
   if (pathname.startsWith(`${SESSION_SEARCH_PATH}/`)) {
-    ctx.timeout(request, 30);
-    return handleSessionSearchRequest(request, url, { readOnly });
+    ctx.timeout(request, 100);
+    return handleSessionSearchRequest(request, url, { readOnly, changed: () => ctx.services.core.broadcastAll({ type: "session-changed" }) });
   }
 
   if (pathname === SESSION_HISTORY_PATH) {

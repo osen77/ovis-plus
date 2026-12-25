@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PaneInfo } from "../../../packages/protocol/runtime-api.ts";
 import { handleSessionSearchRequest } from "../routes/session-search-routes.ts";
-import { findSessions, listPage, messageOf, recentSessions, sessionPage, sessionTarget, type RunCcs, type SessionRoots } from "./session-search.ts";
+import { bestRows, findSessions, listPage, messageOf, recentSessions, sessionPage, sessionTarget, type RunCcs, type SessionRoots } from "./session-search.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "session-search-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -88,7 +88,7 @@ describe("lists from ccs", () => {
     let asked: string[] = [];
     const both: RunCcs = async (args) => { asked = args; return { session_results: [row(ID, { match_mode: "or" }), row(CODEX, { match_mode: "and", matches: [{ snippet: "...甲" }, { snippet: "...甲乙..." }] })] }; };
     const sessions = await findSessions(both, "--deep 甲", "名");
-    expect(asked.slice(-5)).toEqual(["-p", "名", "--", "--deep", "甲"]);
+    expect(asked.slice(-5)).toEqual(["-p", "名", "--", "deep", "甲"]);
     expect(sessions.map((session) => session.id)).toEqual([CODEX]);
     expect(await findSessions(async () => ({ session_results: [row(ID, { match_mode: "or" })] }), "x y", null)).toHaveLength(1);
   });
@@ -138,4 +138,14 @@ describe("the route", () => {
     const response = await ask(`page?agent=claude&id=${ID}`);
     expect([response.status, response.headers.get("cache-control")]).toEqual([200, "no-store"]);
   });
+});
+
+test("rows: every word in one message, then in several, and most of them only when these are few", () => {
+  const row = (id: string, mode: string, held?: number) => ({ session_id: id, source: "claude", match_mode: mode, ...(held === undefined ? {} : { keywords_matched: held }) });
+  const ids = (rows: Record<string, unknown>[]) => rows.map((one) => one["session_id"]);
+  expect(ids(bestRows([row("a", "and", 3), row("a", "or", 3), row("b", "or", 3), row("c", "or", 2), row("d", "or", 1)], 3))).toEqual(["a", "b", "c"]);
+  expect(ids(bestRows([...Array.from({ length: 10 }, (_, at) => row(`w${at}`, "and", 3)), row("c", "or", 2)], 3))).toHaveLength(10);
+  // an older ccs does not say how many
+  expect(ids(bestRows([row("a", "and"), row("b", "or")], 2))).toEqual(["a"]);
+  expect(ids(bestRows([row("b", "or")], 2))).toEqual(["b"]);
 });

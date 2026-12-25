@@ -32,7 +32,7 @@ const hash = (value: string): string => createHash("sha256").update(value).diges
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 export class AgyUnavailable extends Error { constructor() { super("Agy history is unavailable"); } }
 interface StepModel { model: string; reasoning_effort: string | null; source: "settings" | "planner" }
-interface Step { index: number; start: number; end: number; type: string; status: string; digest: string; activity?: "working" | "idle" | undefined; model?: StepModel | undefined; compact?: true | undefined }
+interface Step { index: number; start: number; end: number; type: string; status: string; digest: string; activity?: "working" | "idle" | undefined; model?: StepModel | undefined; compact?: true | undefined; context_used?: number | undefined }
 interface Index { identity: string; size: number; changed: string; scanned: number; prefix: Hash; revision: string; steps: Step[]; visible: Step[]; retired: Set<number> }
 const indexes = new Map<string, Index>();
 const catalogs = new Map<string, { key: string; rows: AgyCatalogRows }>();
@@ -160,7 +160,7 @@ export async function agyCatalogOffThread(path: string): Promise<{ indices: Set<
   return { indices: new Set(rows.indices), stopped: rows.stopped };
 }
 
-export interface AgyProjection { segments: { start: number; end: number }[]; promptStarts: number[]; revision: string; indices: number[]; activity: "working" | "idle"; model: string | null; reasoning_effort: string | null }
+export interface AgyProjection { segments: { start: number; end: number }[]; promptStarts: number[]; revision: string; indices: number[]; activity: "working" | "idle"; model: string | null; reasoning_effort: string | null; context_used: number | null }
 const SETTINGS_OPEN = "<USER_SETTINGS_CHANGE>";
 const SETTINGS_CLOSE = "</USER_SETTINGS_CHANGE>";
 // display names hold dots (`Gemini 3.8 Flash (High)`): the value ends at the sentence's period
@@ -175,6 +175,13 @@ function agySettingsBlock(metadata: string): string | null {
   if (!trimmed.endsWith(SETTINGS_CLOSE)) return null;
   const open = trimmed.lastIndexOf(SETTINGS_OPEN);
   return open < 0 ? null : trimmed.slice(open + SETTINGS_OPEN.length, -SETTINGS_CLOSE.length);
+}
+
+function stepContextUsed(value: Record<string, unknown>): number | undefined {
+  if (value.status !== "DONE" || value.type !== "PLANNER_RESPONSE") return undefined;
+  const num = (v: unknown): number => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+  const used = num(value.input_tokens) + num(value.cache_read_tokens);
+  return used > 0 ? used : undefined;
 }
 
 function stepModel(value: Record<string, unknown>): StepModel | undefined {
@@ -304,7 +311,7 @@ async function agyScanOnce(path: string, fd: number): Promise<Index> {
           : value.type === "PLANNER_RESPONSE"
             ? (Array.isArray(value.tool_calls) && value.tool_calls.length > 0) || typeof value.content !== "string" || !value.content.trim() ? "working" : "idle"
             : undefined;
-        index.steps.push({ index: number, start: lineStart, end: lineEnd, type: value.type as string, status: String(value.status ?? ""), digest, activity, model: stepModel(value), compact });
+        index.steps.push({ index: number, start: lineStart, end: lineEnd, type: value.type as string, status: String(value.status ?? ""), digest, activity, model: stepModel(value), compact, context_used: stepContextUsed(value) });
         if (index.steps.length > MAX_ENTRIES) throw new AgyUnavailable();
       }
       index.prefix.update(rawLine);
@@ -336,9 +343,11 @@ function agyReduce(index: Index, { indices: catalog, stopped }: { indices: Set<n
   let activity: AgyProjection["activity"] = "idle";
   let model: string | null = null;
   let reasoning_effort: string | null = null;
+  let context_used: number | null = null;
   let display: { key: string; model: string; reasoning_effort: string | null } | null = null;
   for (const step of visible) {
     if (step.activity !== undefined) activity = step.activity;
+    if (step.context_used !== undefined) context_used = step.context_used;
     if (step.model !== undefined) {
       if (step.model.source === "settings") {
         model = step.model.model;
@@ -365,7 +374,7 @@ function agyReduce(index: Index, { indices: catalog, stopped }: { indices: Set<n
   // the database's last step is a stopped reply, never exported: its turn is over. A cancelled background command has
   // the same status but a ledger line (`RUNNING`), and Agy carries on past it. A line a rewind dropped is no such line.
   if (stopped !== null && !retained.some((step) => step.index === stopped)) activity = "idle";
-  return { segments, promptStarts, revision: index.revision, indices, activity, model, reasoning_effort };
+  return { segments, promptStarts, revision: index.revision, indices, activity, model, reasoning_effort, context_used };
 }
 
 const historyReads = new Map<string, Promise<unknown>>();

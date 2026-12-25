@@ -1,3 +1,4 @@
+import { AgyModelButtons, type AgyModelMenuState } from "./AgyModelSelect.tsx";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { ClipboardList } from "lucide-react";
 
@@ -134,6 +135,7 @@ export interface ComposerStatusRowProps {
   agent: string | null;
   agentLabel: string;
   paneModel: ReturnType<typeof usePaneModel>;
+  agyMenu?: AgyModelMenuState;
   metadata: ConversationMetadata | null | undefined;
   mobile: boolean;
   usage: ReturnType<typeof useComposerUsage>;
@@ -148,7 +150,7 @@ export interface ComposerStatusRowProps {
  */
 export function ComposerStatusRow({
   statusRef, hintRef, active, connected, shownStatus, hint, hintText, agent, agentLabel, paneModel,
-  metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible, usageTitleHead }, backgroundTasks,
+  agyMenu, metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible, usageTitleHead }, backgroundTasks,
 }: ComposerStatusRowProps) {
   const t = useT();
   const { model: shownModel, effort: shownEffort } = paneModel.shown;
@@ -187,9 +189,9 @@ export function ComposerStatusRow({
             its agent takes a change from here (ComposerModel.tsx), and on a touch screen the ring, which shows its
             number (ComposerContextRing.tsx). A pane that names no model draws no pill
             (.is-bare): the mark, a level if it has one, and the ring stand in the row as they are */}
-        <span className={shownModel ? COMPOSER_PILL_CLS : COMPOSER_PILL_BARE_CLS}>
+        <span className={shownModel || agyMenu?.displayModel ? COMPOSER_PILL_CLS : COMPOSER_PILL_BARE_CLS}>
           {mark && <span className="contents" aria-hidden="true"><AgentMark agent={mark} size={14} /></span>}
-          {modelShown && <ModelSwitch control={paneModel}>{modelInner}</ModelSwitch>}
+          {agyMenu?.ready && paneModel.state === null ? <AgyModelButtons menu={agyMenu} /> : modelShown && <ModelSwitch control={paneModel}>{modelInner}</ModelSwitch>}
           {/* plan mode (Claude Code's, or a Codex Ovis started) is the one mode the pill marks: in words on a desktop, as an
               icon on a phone, where the row has no room for them; every other mode draws nothing */}
           {metadata?.permission_mode === "plan" && (mobile
@@ -199,7 +201,7 @@ export function ComposerStatusRow({
             : <span className="composer-mode is-text inline-flex flex-none items-baseline whitespace-nowrap">
               <span className="composer-reasoning-dot mr-[var(--space-2)]" aria-hidden="true">·</span>{t("Plan mode")}
             </span>)}
-          {metadata?.context && <ContextRing context={metadata.context} pressable={mobile} />}
+          {metadata?.context && <ContextRing context={metadata.context} />}
           {usage !== undefined && isCurrent(usage) && usageActiveLimit !== undefined && <span
             className={cn(
               "composer-usage flex-none text-xs tabular-nums",

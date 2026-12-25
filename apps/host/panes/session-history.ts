@@ -40,6 +40,7 @@ import { opencodeDatabasePath, opencodePromptText, supportedRowSize } from "../a
 import { environmentHome } from "../../../packages/protocol/user-home.ts";
 import { defaultPiSessionReader, PI_CACHE_ENTRIES, PI_HEADER_DEADLINE_MS, PiMetadataBusy, PiMetadataDeadline, type PiSessionReader } from "../agents/pi/pi-session-metadata.ts";
 import type { PiLabel } from "../agents/pi/pi-session-label.ts";
+import { AGY_TAIL_BYTES, claudeHistoryLastMessages, cleanClaudePrompt, grokLastUserMessage, isSlashPrompt } from "./session-history-tail.ts";
 import { STORED_SESSION_ID } from "../../../packages/protocol/session-history.ts";
 import { interactiveCodexRollout } from "../agents/codex/codex-rollout-paths.ts";
 
@@ -89,7 +90,7 @@ export interface SessionHistoryOptions {
   tmpdir?: string;
 }
 
-type Row = SessionHistoryRow;
+type Row = SessionHistoryRow & { lastMessage?: string | null };
 type Json = Record<string, unknown>;
 const record = (value: unknown): Json => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Json : {};
 const str = (value: unknown): string | null => typeof value === "string" && value.trim() !== "" ? value : null;
@@ -113,12 +114,14 @@ function iso(value: unknown, unit: "ms" | "s" = "ms"): string | null {
   return null;
 }
 
-function row(agent: SessionHistoryAgent, id: string, fields: { title?: string | null; firstMessage?: string | null; startedAt?: string | null; updatedAt: string }): Row {
+function row(agent: SessionHistoryAgent, id: string, fields: { title?: string | null; firstMessage?: string | null; lastMessage?: string | null; startedAt?: string | null; updatedAt: string }): Row {
   const argv = agentDriver(agent).resume?.argv(id);
+  const lastMessage = clip(fields.lastMessage ?? null, MESSAGE_CHARS);
   return {
     id,
     title: clip(fields.title ?? null, TITLE_CHARS),
     firstMessage: clip(fields.firstMessage ?? null, MESSAGE_CHARS),
+    ...(lastMessage !== null ? { lastMessage } : {}),
     startedAt: fields.startedAt ?? null,
     updatedAt: fields.updatedAt,
     resume: argv ? { argv } : null,
@@ -341,14 +344,14 @@ class Scan {
     });
   }
 
-  tailRecords(file: Found): Json[] {
+  tailRecords(file: Found, max = TAIL_BYTES): Json[] {
     let lines: string[];
     try {
       const fd = openChecked(this.budget, file);
       try {
         // the open file's own size: it may have grown or been cut since its stat
         const size = Number(this.budget.fstatOf(fd).size);
-        lines = size > HEAD_BYTES ? tailLines(fd, size, TAIL_BYTES, this.tailReader) : [];
+        lines = size > HEAD_BYTES ? tailLines(fd, size, max, this.tailReader) : [];
       } finally { closeSync(fd); }
     } catch { return []; }
     return lines.flatMap((line) => {
@@ -454,15 +457,26 @@ function piFamilyRow(agent: SessionHistoryAgent, scan: Scan, file: Found, cwds: 
   if (id === null) return null;
   let title: string | null = null;
   let firstMessage: string | null = null;
-  for (const value of records) {
-    if (value.type === "title") title = str(value.title) ?? title;
-    else if (value.type === "session_info") title = str(value.name) ?? title;
-    else if (firstMessage === null && value.type === "message") {
-      const message = record(value.message);
-      if (message.role === "user") firstMessage = textOf(message.content);
+  let lastMessage: string | null = null;
+  const absorb = (items: readonly Json[], captureFirst: boolean) => {
+    for (const value of items) {
+      if (value.type === "title") title = str(value.title) ?? title;
+      else if (value.type === "session_info") title = str(value.name) ?? title;
+      else if (value.type === "message") {
+        const message = record(value.message);
+        if (message.role === "user") {
+          const text = textOf(message.content);
+          if (text !== null) {
+            if (captureFirst && firstMessage === null) firstMessage = text;
+            lastMessage = text;
+          }
+        }
+      }
     }
-  }
-  return row(agent, id, { title, firstMessage, startedAt: iso(header.timestamp), updatedAt: new Date(file.mtimeMs).toISOString() });
+  };
+  absorb(records, true);
+  if (file.size > HEAD_BYTES) absorb(scan.tailRecords(file), false);
+  return row(agent, id, { title, firstMessage, lastMessage: lastMessage ?? firstMessage, startedAt: iso(header.timestamp), updatedAt: new Date(file.mtimeMs).toISOString() });
 }
 
 async function piSessions(sessions: string, folders: readonly string[], cwds: readonly string[], budget: Budget, reader: PiSessionReader): Promise<Row[]> {
@@ -553,6 +567,15 @@ function claudeRow(scan: Scan, file: Found, cwds: readonly string[], needsCwd: b
   let summary: string | null = null;
   let firstMessage: string | null = null;
   let startedAt: string | null = null;
+  let lastNonSlash: string | null = null;
+  let lastAny: string | null = null;
+  const absorbLast = (value: Json) => {
+    if (value.type !== "user" || value.isMeta === true || value.isSidechain === true || value.isCompactSummary === true) return;
+    const cleaned = cleanClaudePrompt(textOf(record(value.message).content));
+    if (cleaned === null) return;
+    lastAny = cleaned;
+    if (!isSlashPrompt(cleaned)) lastNonSlash = cleaned;
+  };
   const absorbTitle = (value: Json) => {
     // a title record of another session (lines a resumed or forked session copied) names that one, as Claude Code reads it
     if (str(value.sessionId) !== null && value.sessionId !== id) return;
@@ -564,6 +587,7 @@ function claudeRow(scan: Scan, file: Found, cwds: readonly string[], needsCwd: b
     seenCwd ??= str(value.cwd);
     startedAt ??= iso(value.timestamp);
     absorbTitle(value);
+    absorbLast(value);
     if (firstMessage === null && value.type === "user" && value.isMeta !== true && value.isSidechain !== true) {
       const text = textOf(record(value.message).content);
       if (text !== null && !CLAUDE_NOT_PROMPT.test(text)) firstMessage = text;
@@ -579,16 +603,17 @@ function claudeRow(scan: Scan, file: Found, cwds: readonly string[], needsCwd: b
       for (const value of tail) seenCwd ??= str(value.cwd);
       if (seenCwd !== null && !cwdMatches(scan.budget, seenCwd, cwds)) return null;
     }
-    if (seenCwd !== null) for (const value of tail) absorbTitle(value);
+    if (seenCwd !== null) for (const value of tail) { absorbTitle(value); absorbLast(value); }
   }
   // a named folder is shared: only a recorded cwd ties a session found there alone to this one
   if (needsCwd && seenCwd === null) return null;
   const title = customTitle ?? aiTitle ?? summary;
-  return row("claude", id, { title, firstMessage, startedAt, updatedAt: new Date(file.mtimeMs).toISOString() });
+  return row("claude", id, { title, firstMessage, lastMessage: lastNonSlash ?? lastAny ?? firstMessage, startedAt, updatedAt: new Date(file.mtimeMs).toISOString() });
 }
 
 function claudeSessions(cwds: readonly string[], home: string, env: Record<string, string | undefined>, project: string | null, budget: Budget, read: SessionHistoryOptions["readHead"], readTail: SessionHistoryOptions["readTail"]): Row[] {
-  const projects = join(env["CLAUDE_CONFIG_DIR"] || join(home, ".claude"), "projects");
+  const configDir = env["CLAUDE_CONFIG_DIR"] || join(home, ".claude");
+  const projects = join(configDir, "projects");
   const scan = scanOf(budget, projects, read, readTail);
   if (scan === null) return [];
   const derived = sessionFiles(scan, cwds.map((cwd) => join(projects, claudeProjectDir(cwd))));
@@ -597,7 +622,13 @@ function claudeSessions(cwds: readonly string[], home: string, env: Record<strin
   const named = project === null ? [] : sessionFiles(scan, [join(projects, project)]).filter((file) => !own.has(file.real));
   const onlyNamed = new Set(named.map((file) => file.real));
   const files = [...derived, ...named].sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return rowsOf(files, (file) => claudeRow(scan, file, cwds, onlyNamed.has(file.real)));
+  const rows = rowsOf(files, (file) => claudeRow(scan, file, cwds, onlyNamed.has(file.real)));
+  // Claude Code's own prompt log names the latest prompt even when a long answer pushed it out of the tail
+  const latest = claudeHistoryLastMessages(configDir, new Set(rows.map((item) => item.id)));
+  return rows.map((item) => {
+    const lastMessage = clip(latest.get(item.id) ?? null, MESSAGE_CHARS);
+    return lastMessage === null ? item : { ...item, lastMessage };
+  });
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -620,14 +651,26 @@ function codexRow(scan: Scan, file: Found, cwds: readonly string[]): Row | null 
   const startedAt = iso(header.timestamp);
   if (id === null || sessionCwd === null || !cwdMatches(scan.budget, sessionCwd, cwds)) return null;
   let firstMessage: string | null = null;
+  let lastMessage: string | null = null;
+  const absorb = (value: Json) => {
+    if (value.type !== "event_msg") return;
+    const payload = record(value.payload);
+    const item = record(payload.item);
+    // newer Codex records a prompt as a completed UserMessage item, with no user_message event
+    if (payload.type === "user_message") lastMessage = str(payload.message) ?? lastMessage;
+    else if (payload.type === "item_completed" && item.type === "UserMessage") lastMessage = textOf(item.content) ?? lastMessage;
+  };
+  let seenFirst = false;
   for (const line of records) {
     try {
       const value = record(JSON.parse(line));
       const payload = record(value.payload);
-      if (value.type === "event_msg" && payload.type === "user_message") { firstMessage = str(payload.message); break; }
+      if (!seenFirst && value.type === "event_msg" && payload.type === "user_message") { firstMessage = str(payload.message); seenFirst = true; }
+      absorb(value);
     } catch { }
   }
-  return row("codex", id, { firstMessage, startedAt, updatedAt: new Date(file.mtimeMs).toISOString() });
+  if (file.size > HEAD_BYTES) for (const value of scan.tailRecords(file)) absorb(value);
+  return row("codex", id, { firstMessage, lastMessage: lastMessage ?? firstMessage, startedAt, updatedAt: new Date(file.mtimeMs).toISOString() });
 }
 
 function codexRolloutRows(scan: Scan, sessions: string, cwds: readonly string[]): Row[] {
@@ -704,10 +747,12 @@ function grokRow(scan: Scan, dir: string, cwds: readonly string[]): Row | null {
   const sessionCwd = str(info.cwd);
   if (id === null || sessionCwd === null || !cwdMatches(scan.budget, sessionCwd, cwds)) return null;
   let firstMessage: string | null = null;
+  let lastMessage: string | null = null;
   const updates = scan.file(join(dir, "updates.jsonl"));
   if (updates) {
+    const headRecords = scan.records(updates);
     const chunks: string[] = [];
-    for (const value of scan.records(updates)) {
+    for (const value of headRecords) {
       const update = record(record(value.params).update);
       if (update.sessionUpdate === "user_message_chunk") {
         const text = record(update.content).text;
@@ -715,9 +760,11 @@ function grokRow(scan: Scan, dir: string, cwds: readonly string[]): Row | null {
       } else if (chunks.length > 0) break;
     }
     firstMessage = str(chunks.join(""));
+    const tailRecords = updates.size > HEAD_BYTES ? scan.tailRecords(updates) : [];
+    lastMessage = grokLastUserMessage(tailRecords) ?? grokLastUserMessage(headRecords) ?? firstMessage;
   }
   const updatedAt = iso(summary.updated_at) ?? iso(summary.last_active_at) ?? new Date(summaryFile.mtimeMs).toISOString();
-  return row("grok", id, { title: str(summary.generated_title) ?? str(summary.session_summary), firstMessage, startedAt: iso(summary.created_at), updatedAt });
+  return row("grok", id, { title: str(summary.generated_title) ?? str(summary.session_summary), firstMessage, lastMessage, startedAt: iso(summary.created_at), updatedAt });
 }
 
 function grokSessions(cwds: readonly string[], home: string, env: Record<string, string | undefined>, budget: Budget, read: SessionHistoryOptions["readHead"]): Row[] {
@@ -931,10 +978,16 @@ function opencodeSessions(cwds: readonly string[], storeDir: string, path: strin
         `SELECT CASE WHEN ${supportedRowSize(db)} <= ${4 * HEAD_BYTES} THEN data END AS data
          FROM session_message WHERE session_id = ? AND type = 'user' ORDER BY seq LIMIT 1`,
       );
+      const last = db.query<{ data: string | null }, [string]>(
+        `SELECT CASE WHEN ${supportedRowSize(db)} <= ${4 * HEAD_BYTES} THEN data END AS data
+         FROM session_message WHERE session_id = ? AND type = 'user' ORDER BY seq DESC LIMIT 1`,
+      );
       return sessions.map((session) => {
         let firstMessage: string | null = null;
+        let lastMessage: string | null = null;
         try { firstMessage = opencodePromptText(record(JSON.parse(first.get(session.id)?.data ?? "null"))); } catch { }
-        return row("opencode", session.id, { title: session.title, firstMessage, startedAt: iso(session.created), updatedAt: iso(session.updated) ?? new Date(0).toISOString() });
+        try { lastMessage = opencodePromptText(record(JSON.parse(last.get(session.id)?.data ?? "null"))); } catch { }
+        return row("opencode", session.id, { title: session.title, firstMessage, lastMessage: lastMessage ?? firstMessage, startedAt: iso(session.created), updatedAt: iso(session.updated) ?? new Date(0).toISOString() });
       });
     }
     if (!tableExists(db, "session")) return [];
@@ -945,19 +998,25 @@ function opencodeSessions(cwds: readonly string[], storeDir: string, path: strin
     ).all(...spellings);
     const hasParts = tableExists(db, "message") && tableExists(db, "part");
     const firstUser = hasParts ? db.query<{ id: string }, [string]>("SELECT id FROM message WHERE session_id = ? AND json_extract(data, '$.role') = 'user' ORDER BY time_created, id LIMIT 1") : null;
+    const lastUser = hasParts ? db.query<{ id: string }, [string]>("SELECT id FROM message WHERE session_id = ? AND json_extract(data, '$.role') = 'user' ORDER BY time_created DESC, id DESC LIMIT 1") : null;
     const parts = hasParts ? db.query<{ data: string }, [string]>(`SELECT substr(data, 1, ${HEAD_BYTES}) AS data FROM part WHERE message_id = ? ORDER BY id LIMIT 8`) : null;
-    return sessions.map((session) => {
-      let firstMessage: string | null = null;
-      const message = firstUser?.get(session.id);
-      if (message && parts) {
-        for (const part of parts.all(message.id)) {
-          try {
-            const value = record(JSON.parse(part.data));
-            if (value.type === "text" && value.synthetic !== true && (firstMessage = str(value.text)) !== null) break;
-          } catch { }
-        }
+    const readTextPart = (messageId: string | undefined): string | null => {
+      if (!messageId || !parts) return null;
+      for (const part of parts.all(messageId)) {
+        try {
+          const value = record(JSON.parse(part.data));
+          const text = value.type === "text" && value.synthetic !== true ? str(value.text) : null;
+          if (text !== null) return text;
+        } catch { }
       }
-      return row("opencode", session.id, { title: session.title, firstMessage, startedAt: iso(session.created), updatedAt: iso(session.updated) ?? new Date(0).toISOString() });
+      return null;
+    };
+    return sessions.map((session) => {
+      const firstId = firstUser?.get(session.id)?.id;
+      const lastId = lastUser?.get(session.id)?.id;
+      const firstMessage = readTextPart(firstId);
+      const lastMessage = lastId && lastId !== firstId ? (readTextPart(lastId) ?? firstMessage) : firstMessage;
+      return row("opencode", session.id, { title: session.title, firstMessage, lastMessage, startedAt: iso(session.created), updatedAt: iso(session.updated) ?? new Date(0).toISOString() });
     });
   }) ?? [];
 }
@@ -1035,15 +1094,24 @@ function hermesSessions(cwds: readonly string[], hermesHome: string, budget: Bud
          ${folder}${columns.has("parent_session_id") ? " AND s.parent_session_id IS NULL" : ""}
          ORDER BY updated DESC LIMIT ${MAX_ROWS}`,
     ).all(...spellings);
-    const first = tableExists(db, "messages")
+    const hasMessages = tableExists(db, "messages");
+    const first = hasMessages
       ? db.query<{ content: string | null }, [string]>(`SELECT substr(content, 1, ${HEAD_BYTES}) AS content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id LIMIT 1`)
       : null;
-    return sessions.map((session) => row("hermes", session.id, {
-      title: session.title,
-      firstMessage: str(first?.get(session.id)?.content ?? null),
-      startedAt: iso(session.started, "s"),
-      updatedAt: iso(session.updated, "s") ?? new Date(0).toISOString(),
-    }));
+    const last = hasMessages
+      ? db.query<{ content: string | null }, [string]>(`SELECT substr(content, 1, ${HEAD_BYTES}) AS content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id DESC LIMIT 1`)
+      : null;
+    return sessions.map((session) => {
+      const firstMessage = str(first?.get(session.id)?.content ?? null);
+      const lastMessage = str(last?.get(session.id)?.content ?? null) ?? firstMessage;
+      return row("hermes", session.id, {
+        title: session.title,
+        firstMessage,
+        lastMessage,
+        startedAt: iso(session.started, "s"),
+        updatedAt: iso(session.updated, "s") ?? new Date(0).toISOString(),
+      });
+    });
   }) ?? [];
 }
 
@@ -1059,18 +1127,29 @@ function devinSessions(cwds: readonly string[], dbPath: string, budget: Budget):
        FROM sessions WHERE working_directory IN (${placeholders(spellings)})${columns.has("hidden") ? " AND hidden = 0" : ""}
        ORDER BY updated DESC LIMIT ${MAX_ROWS}`,
     ).all(...spellings);
-    const nodes = tableExists(db, "message_nodes")
+    const hasNodes = tableExists(db, "message_nodes");
+    const nodes = hasNodes
       ? db.query<{ message: string | null }, [string]>(`SELECT substr(chat_message, 1, ${HEAD_BYTES}) AS message FROM message_nodes WHERE session_id = ? ORDER BY node_id LIMIT 16`)
+      : null;
+    const tailNodes = hasNodes
+      ? db.query<{ message: string | null }, [string]>(`SELECT substr(chat_message, 1, ${HEAD_BYTES}) AS message FROM message_nodes WHERE session_id = ? ORDER BY node_id DESC LIMIT 16`)
       : null;
     return sessions.map((session) => {
       let firstMessage: string | null = null;
+      let lastMessage: string | null = null;
       for (const node of nodes?.all(session.id) ?? []) {
         try {
           const value = record(JSON.parse(node.message ?? "null"));
           if (value.role === "user" && (firstMessage = textOf(value.content)) !== null) break;
         } catch { }
       }
-      return row("devin", session.id, { title: session.title, firstMessage, startedAt: iso(session.created, "s"), updatedAt: iso(session.updated, "s") ?? new Date(0).toISOString() });
+      for (const node of tailNodes?.all(session.id) ?? []) {
+        try {
+          const value = record(JSON.parse(node.message ?? "null"));
+          if (value.role === "user" && (lastMessage = textOf(value.content)) !== null) break;
+        } catch { }
+      }
+      return row("devin", session.id, { title: session.title, firstMessage, lastMessage: lastMessage ?? firstMessage, startedAt: iso(session.created, "s"), updatedAt: iso(session.updated, "s") ?? new Date(0).toISOString() });
     });
   }) ?? [];
 }
@@ -1101,15 +1180,30 @@ function agySessions(cwds: readonly string[], home: string, budget: Budget, read
   const scan = matching.length === 0 ? null : scanOf(budget, brain, read);
   return matching.map((entry) => {
     let firstMessage: string | null = null;
+    let lastMessage: string | null = null;
     let startedAt: string | null = null;
     const file = scan && STORED_SESSION_ID.test(entry.id) ? scan.file(join(brain, entry.id, ".system_generated", "logs", "transcript_full.jsonl")) : null;
     if (scan && file) {
       for (const value of scan.records(file)) {
         startedAt ??= iso(value.created_at);
-        if (value.type === "USER_INPUT" && typeof value.content === "string") { firstMessage = str(agyUserText(value.content)); break; }
+        if (value.type === "USER_INPUT" && typeof value.content === "string") {
+          const text = str(agyUserText(value.content));
+          if (text !== null) {
+            if (firstMessage === null) firstMessage = text;
+            lastMessage = text;
+          }
+        }
+      }
+      if (file.size > HEAD_BYTES) {
+        for (const value of scan.tailRecords(file, AGY_TAIL_BYTES)) {
+          if (value.type === "USER_INPUT" && typeof value.content === "string") {
+            const text = str(agyUserText(value.content));
+            if (text !== null) lastMessage = text;
+          }
+        }
       }
     }
-    return row("agy", entry.id, { title: entry.title, firstMessage, startedAt, updatedAt: iso(entry.updated) ?? new Date(0).toISOString() });
+    return row("agy", entry.id, { title: entry.title, firstMessage, lastMessage: lastMessage ?? firstMessage, startedAt, updatedAt: iso(entry.updated) ?? new Date(0).toISOString() });
   });
 }
 

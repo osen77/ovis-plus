@@ -15,6 +15,7 @@ import { useLocale, useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { claudeResumeRequest, inFlightGuard, paneShowingRow, recentlyResumedPane, resumeTabRequest, rowKey, rowStore, sessionHistoryAgent, sessionHistorySourcePane, sessionRowTime, standingResume, type RecentResume } from "../lib/sessionHistory.ts";
 import { readSessionHistory } from "../lib/sessionHistoryRetry.ts";
+import { sessionRowDisplay } from "../lib/sessionHistoryDisplay.ts";
 import { focusInOtherModal, nativeModalOver } from "../lib/useFocusTrap.ts";
 import { Button } from "./ui/Button.tsx";
 import { UiBadge } from "./ui/Badge.tsx";
@@ -242,11 +243,10 @@ export function SessionHistory({ paused = false, workspace, machineName, panes, 
                 {rows.map((row) => {
                   const key = rowKey(row);
                   const check = checks.find(item => item.scope === scope && item.agent === agent && rowKey(item.row) === key);
-                  const title = row.title ?? row.firstMessage ?? row.id;
-                  const detail = row.title !== null ? row.firstMessage : null;
                   const when = sessionRowTime(row, now, locale, t);
                   const resumed = standingResume(recent, panes, machineId, workspace.workspace_id, agent, row.id, momentAgo, rowStore(row));
                   const shown = paneShowingRow(panes, workspace.workspace_id, agent, row) ?? recentlyResumedPane(recent, panes, machineId, workspace.workspace_id, agent, row.id, momentAgo, rowStore(row));
+                  const { title, detail, isId } = sessionRowDisplay({ row, panes, workspaceId: workspace.workspace_id, agent, shown });
                   const withheld = resumed !== undefined && shown === undefined;
                   const resumable = row.resume !== null && row.resume.argv.length > 0;
                   // a Claude row its bridge bound to no store: no Resume that could start it in another
@@ -254,7 +254,7 @@ export function SessionHistory({ paused = false, workspace, machineName, panes, 
                   return (
                     <li key={key} data-session-id={row.id} className={cn("session-row flex min-h-[var(--row-h)] items-center gap-3 px-3 py-2.5 text-text", pending === key && "is-pending bg-hover")} aria-label={when ? `${title} · ${when.label}` : title}>
                       <span className="session-copy flex min-w-0 flex-auto flex-col gap-1">
-                        <span className={cn("session-title line-clamp-2 leading-[var(--lh-base)] text-text-strong [overflow-wrap:anywhere]", row.title === null && row.firstMessage === null ? "session-id font-mono text-meta font-normal" : "text-sm font-medium")}>{title}</span>
+                        <span className={cn("session-title line-clamp-2 leading-[var(--lh-base)] text-text-strong [overflow-wrap:anywhere]", isId ? "session-id font-mono text-meta font-normal" : "text-sm font-medium")}>{title}</span>
                         {check && <span className="session-error text-status-blocked text-xs" role="alert">{check.closed
                           ? t("The terminal opened for this session has closed.")
                           : [t("Ovis couldn't confirm the resume. Check the new terminal before trying again."), check.detail].filter(Boolean).join(" ")}</span>}

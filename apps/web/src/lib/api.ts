@@ -1,3 +1,4 @@
+import { rememberConversation } from "./knownPaths.ts";
 import { beginSessionMove, currentCodexTarget, namesSession, paneKey, sessionNow } from "./liveSessions.ts";
 import type { SeenFinish, SeenPresentation } from "../../../../packages/protocol/seen.ts";
 import { resumeConnectionTraces } from "./connectionTrace.ts";
@@ -245,7 +246,7 @@ export function prefetchPaneConversation(paneId: string, machineId: string, prom
   setTimeout(() => { if (pressReads.get(url) === pressed) pressReads.delete(url); }, PRESS_READ_MS);
 }
 
-export async function fetchPaneConversation(paneId: string, machineId = "local", page: ConversationPageQuery = {}): Promise<ConversationResponse> {
+async function fetchPaneConversationRaw(paneId: string, machineId = "local", page: ConversationPageQuery = {}): Promise<ConversationResponse> {
   return readPaneConversation(paneId, machineId, page, false);
 }
 
@@ -407,4 +408,11 @@ export async function fetchTelemetry() {
 
 export async function changeTelemetry(change: TelemetryChange, options?: { keepalive?: boolean }) {
   return toldTelemetryStatus(await host.settings.changeTelemetry(change, options));
+}
+
+// [local patch: context-file-paths]
+export async function fetchPaneConversation(...args: Parameters<typeof fetchPaneConversationRaw>): ReturnType<typeof fetchPaneConversationRaw> {
+  const body = await fetchPaneConversationRaw(...args);
+  rememberConversation(args[0], args[1] ?? "local", body);
+  return body;
 }

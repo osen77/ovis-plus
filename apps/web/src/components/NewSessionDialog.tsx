@@ -1,3 +1,4 @@
+import { rememberAgyLaunch } from "../lib/agyLaunch.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Tabs } from "@base-ui/react/tabs";
@@ -472,6 +473,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     const request = createRequest({ tab, directory, name }, launch, machineSessions?.peek(machineId)?.connection ?? null);
     const started = startNewSession(guard.current, request, async (body) => {
       rememberAgent(agentKind);
+      if (agentKind === "agy") rememberAgyLaunch(agentLaunch.selection.model, agentLaunch.selection.effort);
       return tab ? await createTab({ ...body, workspace_id: tab.workspaceId }) : await createWorkspace(body);
     });
     if (started === null) { setPending(false); return; }
@@ -541,6 +543,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     const ahead = agentKind === "" ? catchTypeAhead() : null;
     try {
       rememberAgent(agentKind);
+      if (agentKind === "agy") rememberAgyLaunch(agentLaunch.selection.model, agentLaunch.selection.effort);
       const baseReq = createRequest({ tab: null, directory: res.existing?.cwd ?? gitTargetDir.trim(), name }, launch, connection);
 
       if (res.kind === "pr" && gitPrAction === "ask" && res.existing) {

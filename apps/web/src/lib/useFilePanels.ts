@@ -1,3 +1,4 @@
+import { openInContext } from "./contextPaths.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { browserPanelUrl, type BrowserPanel } from "../../../../packages/protocol/browser-panel.ts";
@@ -294,14 +295,14 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
       ? textFile === fileViewerKey(viewing) && !(viewing.paneId !== null && paneZoomed?.(viewing.machineId, viewing.paneId)) ? () => { moveToSplit(viewing); } : undefined
       : () => presentFile(fileDocked ? "popup" : "panel")
     : undefined;
-  const viewFile = useCallback((path: string) => {
+  const viewFile = useCallback((written: string) => void openInContext(written, selectedPaneId, selectedMachineId, (path) => {
     if (splitsFile(path) && openInSplit(selectedMachineId, selectedPaneId, { kind: "file", path })) {
       if (!filesDocked) setFilesOpen(false);
       return;
     }
     if (!filesDocked && filePanelAvailable && openPresentation(path, settings.fileOpen) === "panel") setFilesOpen(false);
     openFile({ path, paneId: selectedPaneId, machineId: selectedMachineId });
-  }, [openFile, selectedPaneId, selectedMachineId, filePanelAvailable, settings.fileOpen, filesDocked, splitsFile, openInSplit]);
+  }), [openFile, selectedPaneId, selectedMachineId, filePanelAvailable, settings.fileOpen, filesDocked, splitsFile, openInSplit]);
   const reopenClosedPanel = useCallback(() => {
     const stack = closedPanels.current;
     const entry = stack.at(-1);

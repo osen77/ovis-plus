@@ -296,13 +296,33 @@ async function trustedClaudeHomeAncestors(home: string): Promise<boolean> {
   return true;
 }
 
-export async function ownedClaudeFile(path: string): Promise<boolean> {
+/**
+ * [local patch: claude-symlink-projects] Where the store's `projects` above `path` leads, when it is the user's own link
+ * to a directory of their own (kept on another disk); null for a plain folder, or a link that is not.
+ */
+async function linkedProjects(path: string): Promise<string | null> {
+  for (let dir = dirname(path); dirname(dir) !== dir; dir = dirname(dir)) {
+    if (basename(dirname(dir)) !== ".claude") continue;
+    if (basename(dir) !== "projects") return null;
+    const link = await lstat(dir);
+    if (!link.isSymbolicLink() || !ownUid(link.uid)) return null;
+    const real = await realpath(dir);
+    return await ownedClaudeDirectory(real) ? real : null;
+  }
+  return null;
+}
+
+export async function ownedClaudeFile(path: string, linked?: string | null): Promise<boolean> {
+  const projects = linked === undefined ? await linkedProjects(path) : linked;
   // Inspect the implicit store and each directory beneath it without following links below the root.
   const parents: string[] = [];
   for (let parent = dirname(path); dirname(parent) !== parent; parent = dirname(parent)) {
     parents.push(parent);
     if (basename(parent) !== ".claude") continue;
-    for (const dir of parents.reverse()) if (!await (dir === parent ? ownedClaudeStore : ownedClaudeDirectory)(dir)) return false;
+    for (const dir of parents.reverse()) {
+      if (projects !== null && dir === join(parent, "projects")) { if (await realpath(dir) !== projects) return false; continue; }
+      if (!await (dir === parent ? ownedClaudeStore : ownedClaudeDirectory)(dir)) return false;
+    }
     break;
   }
   const info = await lstat(path);
@@ -314,7 +334,7 @@ export async function ownedClaudeFile(path: string): Promise<boolean> {
  * and checked as ownedClaudeFile checks them, is the file `identity`. True with no `.claude` above it, and on
  * Windows, where no owner is checked either.
  */
-async function heldInStore(path: string, identity: string): Promise<boolean> {
+async function heldInStore(path: string, identity: string, projects: string | null): Promise<boolean> {
   if (process.platform !== "linux" && process.platform !== "darwin") return true;
   const folders: string[] = [];
   let root = dirname(path);
@@ -335,8 +355,8 @@ async function heldInStore(path: string, identity: string): Promise<boolean> {
     // where nothing can be walked (Linux with no procfs) the file stands as its checks by path found it, as before
     // the walk, rather than no lookup ever ending
     if (!heldWalkable(at)) return true;
-    for (const folder of folders) {
-      held.push(at = at.open(folder, "directory"));
+    for (const [depth, folder] of folders.entries()) {
+      held.push(at = depth === 0 && projects !== null ? openHeldDirectory(projects, true) : at.open(folder, "directory"));
       if (!ownUid(at.stat().uid!)) return false;
     }
     held.push(at = at.open(basename(path), "file"));
@@ -355,14 +375,15 @@ const OPEN_TRIES = 3;
  * the file just then looks the same, so it is looked at again.
  */
 export async function openClaudeFile(path: string): Promise<FileHandle | null> {
+  const projects = await linkedProjects(path);
   for (let tries = 0; tries < OPEN_TRIES; tries++) {
-    if (!await ownedClaudeFile(path)) return null;
+    if (!await ownedClaudeFile(path, projects)) return null;
     const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     let kept = false;
     try {
       const info = await file.stat({ bigint: true });
       if (!info.isFile() || !ownUid(info.uid)) return null;
-      kept = await heldInStore(path, `${info.dev}:${info.ino}`);
+      kept = await heldInStore(path, `${info.dev}:${info.ino}`, projects);
       if (kept) return file;
     } finally { if (!kept) await file.close(); }
   }

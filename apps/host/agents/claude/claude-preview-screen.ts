@@ -4,6 +4,8 @@ import { findLastIndex, plainLines, SOLID_RULE_RE } from "../../dialogs/shared.t
 const working = /^[·✢✳✶✻✽*] \S.*…(?: \(.*\))?$/u;
 const queue = /^  ⎿ +Queued · ctrl\+enter to send now$/u;
 const tool = /^(?:[\w.:/-]+|\S.* \(MCP\))\(/u;
+/** [local patch: claude-preview-blink] A group of tool calls on a row of its own, with no ⎿ below it. */
+const toolGroup = /^(?:[A-Z][a-z]+ing\b.*…(?: · (?:\d+[hms] ?)+)?|(?:Ran|Read|Searched for|Edited|Listed|Created|Called) (?:\d+|an?) [a-z][^.!?:]*)$/u;
 const cjk = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u;
 /** The pill Claude's fullscreen view draws over its last row while scrolled up: "Jump to bottom · fn+↓ to scroll", "1 new message (ctrl+end) ↓" */
 const scrolledPill = /(?:^|\s{2,})(?:Jump to bottom · \S+ to scroll|\d+ new messages? \(\S+\) ↓)$/u;
@@ -36,6 +38,7 @@ export function claudePreviewScreen(screen: string, previous?: string): string |
     }
   }
   if (scrolledPill.test(rows[end] ?? "")) return null;
+  if (toolGroup.test((rows[end] ?? "").slice(2)) && (/^[●⏺] /u.test(rows[end]!) || !rows[end - 1])) return null;
   let start = end;
   while (start >= 0 && (!rows[start] || rows[start]!.startsWith("  "))) start--;
   const scrolled = start < 0;

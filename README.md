@@ -1,101 +1,127 @@
-<p align="center">
-  <img src="apps/web/public/icons/icon-192.png" alt="Ovis" width="100">
-</p>
+# Ovis 增强版
 
-<h1 align="center">Ovis</h1>
+[Ovis](https://github.com/ovis-sh/ovis) 是 [herdr](https://github.com/herdrdev/herdr) 的网页和手机客户端，可以在浏览器里和电脑上跑着的 Claude Code、Codex 这些 Agent 聊天。
 
-<p align="center">
-  <strong>Your coding agents, on desktop, phone and browser.</strong>
-  <br>
-  Chat with Claude Code, Codex and other agents running on your computer, and answer them with a tap.
-</p>
+我自己每天在用，顺手改了 8 处。这个仓库是改好的完整源码，基于官方 0.5.19，装上就能用。它是个人修改版，和 Ovis 官方无关。
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-666666?labelColor=333333" alt="MIT license"></a>
-  <a href="https://github.com/ovis-sh/ovis/releases/latest"><img src="https://img.shields.io/github/v/release/ovis-sh/ovis?label=release&labelColor=333333&color=666666" alt="Latest release"></a>
-  <a href="https://github.com/ovis-sh/ovis/stargazers"><img src="https://img.shields.io/github/stars/ovis-sh/ovis?labelColor=333333&color=666666&logo=github" alt="GitHub stars"></a>
-  <a href="https://github.com/herdrdev/herdr"><img src="https://img.shields.io/badge/herdr-0.9.3%2B-666666?labelColor=333333" alt="herdr 0.9.3+"></a>
-</p>
+![搜索会话](docs/plus/session-search.png)
 
-<p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
-  <br>
-  <a href="https://ovis.sh/">website</a> ·
-  <a href="#install">install</a> ·
-  <a href="https://ovis.sh/demo/">demo</a> ·
-  <a href="docs/guide.md">docs</a> ·
-  <a href="https://ovis.sh/discord">discord</a>
-</p>
+## 改了什么
 
-<p align="center">
-  <a href="https://ovis.sh/demo/"><img src="docs/media/readme/desktop-and-phone.webp" width="830" alt="Ovis in a desktop browser and on a phone. The desktop shows a sidebar of workspaces and agents beside a Claude Code conversation read as a chat. The phone shows a Codex pane asking Allow command? for git push origin feat/export-guard, with Yes, Yes and don't ask again for git push, and No as the choices."></a>
-</p>
+### 搜索所有会话
 
-Ovis runs on the computer where your agents work, and your phone or any browser connects to it. It is built on [herdr](https://github.com/herdrdev/herdr) and can show the same live terminals as herdr and the [Herdr app](https://herdr.dev/download/), so they work side by side. [How they fit together →](docs/guide.md#how-ovis-fits-with-herdr)
+左侧栏顶部多了「搜索会话」，快捷键 `⌘⇧F`。Claude Code、Codex、Antigravity、OMP 在这台电脑上聊过的内容都能搜，右边直接预览，命中的那句会定位出来。
 
-## Install
+- 会话还开着，就切过去；已经关了，就在原来的目录里恢复，接着聊。
+- 不输关键词时，列出近 30 天关掉的会话，误关了可以从这里找回来。
+- 每天自动跑的定时任务标题都差不多，默认收起。
 
-**Desktop app:** [Mac](https://ovis.sh/Ovis-mac-arm64.dmg) ([Intel](https://ovis.sh/Ovis-mac-x64.dmg)) · [Windows](https://ovis.sh/Ovis-win-x64.exe) · [Linux](https://ovis.sh/Ovis-linux-x64.deb) ([all builds](docs/guide.md#the-desktop-app)). It needs nothing else, and its terminals are its own: to see the ones you already have in herdr or the Herdr app, install with the command below instead.
+需要另装 [`ccs`](https://github.com/osen77/cc-session)，见下面的安装步骤。
 
-**In a terminal,** in three steps:
+### 之前的会话，看得出是哪个
 
-1. **Install:** `curl -fsSL https://ovis.sh/install.sh | sh` on Linux or macOS, or `irm https://ovis.sh/install.ps1 | iex` in PowerShell on Windows.
-2. **Open** http://127.0.0.1:7317 (on a PC with a desktop, the installer opens it for you).
-3. **Runtime:** on a fresh Linux or macOS install the installer sets up herdr-core (with the Herdr app, its own), unless herdr or an earlier Ovis plugin is there, which keeps herdr; the Herdr app with no answering herdr-core also keeps herdr and never makes it download one. On Windows the installer keeps herdr unless herdr-core is installed and herdr is not, and Ovis started there any other way stays on herdr. **Settings > Runtime** shows which one runs and, on supported releases, changes it.
+在工作区上点右键打开「之前的会话」，标题改成会话自己的名字，下面显示你最后说的那句话。官方版显示的是第一句话，聊久了很难对上号。
 
-**On your phone:** the iPhone app is on the [App Store](https://apps.apple.com/app/id6824664162) and the Android app is on [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) (or as a signed [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play)). It opens on **Connect a PC**. [Phone setup →](docs/guide.md#on-your-phone)
+### 只写了文件名也能点开
 
-<a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-en.svg" alt="Download on the App Store" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-en.svg" alt="Get it on Google Play" height="48"></a>
+Agent 经常只说「已保存到 `report.md`」，不带目录，点了打不开。现在会翻这段对话里提到过的路径，找到那个文件再打开。
 
-## Your PCs, anywhere
+### 侧边栏更紧凑
 
-Sign in to your Ovis account with GitHub, Google or Apple (your first sign-in makes it), and the computers in it show up on your other devices: the desktop app on Mac, Windows or Linux, the iPhone and Android apps, and any browser at [app.ovis.sh](https://app.ovis.sh). The apps connect directly when they share a Wi-Fi or Tailscale with the computer; otherwise, and in a browser, they go through the Ovis relay, end-to-end encrypted, with nothing to set up on your network. [How accounts work →](docs/guide.md#through-an-account)
+去掉了工作区前的图标、树形连线和多余的缩进，工作区名称变淡，Agent 更显眼，一屏能多看几行。
 
-- **Add a computer.** On it, open **Settings → PCs & devices → Add a connection → Ovis relay**, sign in and choose **Add this PC to my account** (it turns the relay on too).
-- **Add a phone or another device.** Sign in to the same account on it and open the computer. Nothing to approve: the sign-in lets it in. **Settings → PCs & devices → Manage account → Devices → Disconnect** takes a lost device out of every computer.
-- **Without an account.** Tailscale, your Wi-Fi or SSH work too: the **Tailscale** or **SSH** tab of **Connect a PC** on the phone, or **Add a connection → Tailscale** or **SSH** on the desktop. The Android app reaches a computer over SSH by itself, and can install Ovis there. [Remote PCs →](docs/remote-pcs.md)
+### 上下文用了多少，直接看数字
 
-## Features
+输入框旁的圆环换成百分比，比如 `42%`，表示已经用掉的部分。鼠标停上去能看到具体 Token 数。Agent 没有报告窗口大小时，按 1M 估算。
 
-- **Agents as a chat.** Claude Code, Codex and [more](docs/guide.md#supported-agents), with a turn's commands and edits folded into one line.
-- **Answers with a tap.** Approvals and questions arrive as cards.
-- **Push alerts.** Even with the app closed.
-- **The real terminal, one click away.** With a key bar on phones.
-- **New agents from anywhere.** In a folder you pick, from the desktop or the phone.
-- **Every workspace in one list.** Your other PCs too, over the relay or SSH.
-- **Links in your browser.** Have the desktop app open web links in the browser you pick (**Settings → Chat → Files**).
+### Antigravity 切模型
 
-[All features →](docs/guide.md#features)
+在聊天框点模型名就能切模型，点旁边的档位能切推理强度。新建会话时，同一个模型只列一行，并记住你上次选的。如果你自定义过 `agy` 的状态栏，模型和用量也能读出来。
 
-<details>
-<summary>Watch it in motion (a 25-second clip)</summary>
-<p align="center">
-  <a href="https://ovis.sh/demo/"><img src="docs/media/readme/hero.webp" alt="Screen recording of Ovis on the demo: in a desktop browser, a follow-up is sent to Claude Code and its turn streams in step by step; then the desktop and a phone side by side, where Codex asks Allow command? for git push origin feat/export-guard, Yes is tapped on the phone and the card closes on both screens; then a click on the release tab opens a shell pane as a live terminal running git log and bun test."></a>
-  <br>
-  <sub>Recorded on the <a href="https://ovis.sh/demo/">demo</a>, which runs in your browser.</sub>
-</p>
-</details>
+### Claude 跑命令时正文不再跳
 
-**Limits:** your computer has to be on and reachable (the Ovis relay, Tailscale, a VPN or an SSH tunnel). Chat is complete for Claude Code and thinner for other agents; the real terminal always works. On Windows, the one-line install starts on herdr until you switch to the Herdr app's terminals in **Settings → Runtime**.
+Claude Code 执行命令时，手机上的正文会一出一没地跳动，这里修好了。同样的修复已经[提交给官方](https://github.com/ovis-sh/ovis/pull/7731)。
 
-**Privacy:** sessions stay on your computer, and no account is needed. The relay is end-to-end encrypted ([trust model](docs/relay.md#trust-model)). Anonymous usage counts are on by default; **Settings → About** or `OVIS_TELEMETRY=0` turns them off ([what is sent](docs/guide.md#anonymous-usage-counts)).
+### `~/.claude/projects` 可以是软链接
 
-## Documentation
+把 Claude 的会话记录挪到外接硬盘、再用软链接指回来的话，官方版会显示空对话。这里放行了这一个目录，条件是链接和它指向的目录都属于你自己。
 
-- **[User guide](docs/guide.md):** [quick start](docs/guide.md#quick-start) · [supported agents](docs/guide.md#supported-agents) · [phone](docs/guide.md#on-your-phone) · [remote PCs](docs/remote-pcs.md) · [terminal screen (`ovis tui`)](docs/tui.md) · [configuration](docs/guide.md#configuration) · [FAQ](docs/guide.md#faq)
-- **[INSTALL.md](INSTALL.md):** the one-line install, step by step.
-- **[Set up a PC with a coding agent](docs/agent-setup.md):** one sentence to paste, and the [skill](skills/ovis-setup/SKILL.md) the agent follows to install Ovis and add the PC to your account.
-- **[Ovis workspace skill](skills/ovis-workspace/SKILL.md):** an agent in an Ovis terminal finds its own pane, lists what is open, opens a tab and splits a pane with `ovis sdk call`, and leaves the tabs you opened alone.
-- **[Demo](https://ovis.sh/demo/)** · **[Changelog](CHANGELOG.md)**
+## 安装
 
-## Contributing
+目前只在 macOS（Apple 芯片）上用过。Linux 理论上能装，还没试过；Windows 不支持。
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks, with [development](docs/development.md), [DESIGN.md](DESIGN.md) and [SECURITY.md](SECURITY.md). Coding agents install Ovis for someone with [INSTALL.md](INSTALL.md), and set up a PC and add it to an account with the [ovis-setup skill](skills/ovis-setup/SKILL.md).
+需要先有：
 
-## Thanks
+- [herdr](https://herdr.dev) 0.9.3 或更新
+- [Bun](https://bun.sh) 1.5 或更新：`curl -fsSL https://bun.sh/install | bash`
 
-Built on [herdr](https://github.com/herdrdev/herdr), with inspiration from [chatmux](https://github.com/devswha/chatmux), and powered by [libghostty](https://github.com/ghostty-org/ghostty), [React](https://react.dev), [Bun](https://bun.sh) and [Lucide](https://lucide.dev). Thanks to everyone who has contributed, including [@Yoonwoo-Ha](https://github.com/Yoonwoo-Ha), and to [@sanguneo](https://github.com/sanguneo), who helped design the icon and the website.
+**1. 装过官方版的，先停掉并移除。** 设置会保留。没装过就跳过这步。
 
-## License
+```bash
+herdr plugin action invoke devswha.ovis.stop
+herdr plugin list            # 看 devswha.ovis 是怎么装的
+herdr plugin unlink devswha.ovis      # 用官网脚本装的
+herdr plugin uninstall devswha.ovis   # 用 herdr plugin install 装的
+```
 
-[MIT](LICENSE). Copyright © 2026 devswha.
+**2. 安装这个版本。** 会在你的电脑上从源码构建。
+
+```bash
+herdr plugin install osen77/ovis-plus
+herdr plugin action invoke devswha.ovis.start
+```
+
+然后打开 <http://127.0.0.1:7317>。以后 herdr 启动时它会跟着启动。
+
+**3. 装 `ccs`（0.6.5 或更新），搜索会话要用。** 不装也不影响其他功能。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/osen77/cc-session/master/install.sh | bash
+```
+
+手机连接、Tailscale、访问口令这些和官方版一样，看[官方文档](docs/guide.md)。默认只有本机能访问，要开给别的设备，先按文档设好口令。
+
+## 更新
+
+我跟进官方新版本后，Ovis 里会照常出现更新提示，点「更新」就行，补丁会一起带上。
+
+不要再跑官网的安装脚本，它会换回官方版。
+
+## 换回官方版
+
+```bash
+herdr plugin action invoke devswha.ovis.stop
+herdr plugin uninstall devswha.ovis
+curl -fsSL https://ovis.sh/install.sh | sh
+```
+
+## 只想要其中几个
+
+补丁都在 [`local-patches/patches`](local-patches/patches)，互不依赖，可以单独打到官方源码上：
+
+```bash
+git clone --branch v0.5.19 https://github.com/ovis-sh/ovis.git
+local-patches/apply.sh ./ovis session-search context-percent
+```
+
+| 目录 | 对应功能 |
+|---|---|
+| `session-search` | 搜索所有会话 |
+| `session-history-titles` | 之前的会话显示标题和最后一句 |
+| `context-file-paths` | 只写文件名也能点开 |
+| `sidebar-flat-tree` | 紧凑侧边栏 |
+| `context-percent` | 上下文百分比 |
+| `agy-launch` | Antigravity 切模型 |
+| `claude-preview-blink` | 修复正文跳动 |
+| `claude-symlink-projects` | 会话目录可以是软链接 |
+
+跟进官方新版本用 `local-patches/release.sh`，用法写在文件开头。
+
+## 已知限制
+
+- 搜索面板只有中文，也只搜装了 Ovis 的这台电脑，远程电脑上的会话搜不到。
+- 恢复会话时用 Agent 的默认模型，不会还原当时选的模型。
+
+## 许可证
+
+Ovis 由 devswha 及贡献者开发，采用 [MIT 许可证](LICENSE)，这里的修改也一样。官方说明见 [README.upstream.md](README.upstream.md)。

@@ -11,6 +11,7 @@ import { Droplet } from "./components/Droplet.tsx";
 import "./components/CommandPalette.css";
 import { MarkdownLinkMenu } from "./components/MarkdownLinkMenu.tsx";
 import { LazySurface } from "./components/LazySurface.tsx";
+import { SessionSearchHost } from "./components/SessionSearch.tsx";
 import { MachineDialog, NewSessionDialog, PullRequestsOverviewDialog, SessionHistory, SettingsDialog, WorkspacePullRequestsDialog, WorktreeRequestDialog } from "./components/lazySurfaces.ts";
 import { lazyComponent } from "./lib/lazyChunk.ts";
 
@@ -186,6 +187,9 @@ export function AppDialogs({
             || !machinesRef.current.find((m) => m.id === newSessionMachineId)?.snapshot?.panes.some((p) => p.pane_id === paneId));
         }}
       /></LazySurface></MachineContext.Provider>}
+      <SessionSearchHost machines={machines} watching={viewOnly("local")} paused={paletteOpen}
+        onSelect={(paneId, view) => { selectTarget("local", paneId, view); void load(); }}
+        onStarted={(paneId) => actions.agentStarted("local", paneId)} />
       {sessionHistory && sessionHistoryWorkspace && <MachineContext.Provider value={sessionHistory.machineId}><LazySurface mode="sheet" label={t("Earlier sessions…")} onClose={closeSessionHistory} resetKey={sessionHistory}><SessionHistory
         paused={paletteOpen}
         workspace={sessionHistoryWorkspace.workspace}

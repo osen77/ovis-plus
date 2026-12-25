@@ -14,6 +14,7 @@ import { logoutWarningText, machineLogoutWarning } from "./MachineLogoutMark.tsx
 import { AgentSidebar } from "./AgentSidebar.tsx";
 import { useAgentOwnMenu } from "./agentOwnMenu.ts";
 import { SidebarSplit } from "./SidebarSplit.tsx";
+import { SessionSearchEntry } from "./SessionSearch.tsx";
 import { storedSidebarSplit, storeSidebarSplit, type SplitFold, type SplitOrder } from "../lib/sidebarSplit.ts";
 import { useRosterMachines } from "../lib/rosterStore.ts";
 import { SidebarActivityProvider, type SidebarActivity } from "../lib/sidebarActivity.tsx";
@@ -425,6 +426,7 @@ export function MachineSidebar(props: Props) {
   );
   const agentList = <AgentSidebar key="agents" foldRequest={agentsFold} listId={agentsListId} machines={props.machines} selectedMachineId={props.selectedMachineId} selectedPaneId={props.selectedPaneId} stateWord={(machine) => pcWordText(machineRow(machine).word, t)} watching={props.watching} onSelect={props.onSelect} tabActions={props.actions} appLayout={props.appLayout} alone={agentsOnly} />;
   return <SidebarPullRequestsContext.Provider value={pullRequestsContext}><SidebarActivityProvider value={activity}><SidebarFilterProvider value={filterView}><div ref={shell} className={`sidebar-shell${agentsOnly ? " is-agents-only" : workspacesOnly ? " is-workspaces-only" : order === "agents" ? " is-agents-first" : ""}${hideAgentsList ? " is-agents-list-hidden" : ""}`} onBlur={onSidebarBlur} onKeyDown={stepRows}>
+    {props.machines.some((machine) => machine.id === "local") && <SessionSearchEntry watching={props.watching} />}
     {lists !== null && <div className="sidebar-lists">
       <div className="sidebar-lists-options" role="group" aria-label={t("Sidebar lists")}>
         {listChoices.map(([value, label]) => <button key={value} type="button" className="sidebar-lists-option" title={label} aria-pressed={lists === value} onClick={() => { setAgentsFold(null); updateSettings({ sidebarLists: value }); }}>

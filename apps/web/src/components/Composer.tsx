@@ -1,3 +1,4 @@
+import { AgyModelMenu, useAgyModelMenu } from "./AgyModelSelect.tsx";
 import {
   Suspense,
   useCallback,
@@ -113,6 +114,8 @@ export interface ComposerProps {
   role?: ClientRole;
   inert?: boolean;
   onOpenHistory?: (() => void) | undefined;
+  onAgySwitch?: ((command: string) => Promise<void>) | undefined;
+  agySwitchDisabled?: boolean;
   onSend: (text: string, clearDraft?: string, sendAnyway?: boolean, agentOnly?: boolean, now?: boolean, hold?: boolean, withheld?: "send" | "take_back") => boolean | string | DraftRefusal | Promise<boolean | string | DraftRefusal>;
   onClaim?: (delta: 1 | -1) => void;
   onAbort: () => void;
@@ -173,6 +176,8 @@ export function Composer({
   role = "interact",
   inert = false,
   onOpenHistory,
+  onAgySwitch,
+  agySwitchDisabled = false,
   onSend,
   onClaim,
   onAbort,
@@ -994,6 +999,7 @@ export function Composer({
   useLayoutEffect(fitStatus, [fitStatus, agent, paneModel.shown.model, paneModel.shown.effort, paneModel.state, paneModel.trouble, metadata?.permission_mode,
     metadata?.context?.window, mobile, usageCaption, usage?.problem, hintText, dictation.shown, backgroundTasks,
     plan?.done, plan?.total, plan?.current, statusCompact, facesLoaded, t]);
+  const agyMenu = useAgyModelMenu(paneId, metadata?.model ?? null, metadata?.reasoning_effort ?? null, onAgySwitch, agySwitchDisabled || !connected || role !== "interact" || (agentStatus !== "idle" && agentStatus !== "done"), menuOpen || filesFailedShown, surfaceRef, setNote);
   const menuId = `composer-menu-${paneId}`;
   // the arrow keys move the selection, not the focus (it stays in the box), so the browser does not scroll to it
   useEffect(() => {
@@ -1050,6 +1056,8 @@ export function Composer({
           selectedIndex={selectedIndex} atChoices={atChoices} hasAtSkills={atSkills.length > 0} files={files} filesFailed={filesFailed}
           orderedCommands={orderedCommands} groupedBySource={groupedBySource} skillTriggers={syntax.skillTriggers} onPick={selectCompletion}
           onClose={(event) => { setMenuDismissed(true); if (event.detail === 0) textareaRef.current?.focus({ preventScroll: true }); }} />
+
+        <AgyModelMenu menu={agyMenu} />
 
         {/* mounted before anything settles: a live region that appears with its text is not read */}
         <p className="visually-hidden" role="alert">{filesFailedShown ? t("Couldn't load suggestions. Keep typing to try again.") : null}</p>
@@ -1137,7 +1145,7 @@ export function Composer({
           backgroundWait={backgroundWait} />
         <ComposerStatusRow statusRef={statusRef} hintRef={hintRef} active={active} connected={connected} shownStatus={shownStatus}
           hint={hint} hintText={hintText} agent={agent} agentLabel={agentLabel} paneModel={paneModel}
-          metadata={metadata} mobile={mobile} usage={usageMeter} backgroundTasks={backgroundTasks} />
+          agyMenu={agyMenu} metadata={metadata} mobile={mobile} usage={usageMeter} backgroundTasks={backgroundTasks} />
         <ComposerSendStop sendShown={sendShown} sending={sending} stopDisabled={viewOnly || !connected}
           sendDisabled={viewOnly || !connected || uploading || roomless !== undefined || sending || (text.trim().length === 0 && carried.length === 0)}
           onStop={() => { tally(() => usageCounters.paneUse("composer_stop", machineId)); onAbort(); }} onSend={sendTapped} />

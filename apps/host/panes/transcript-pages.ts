@@ -416,13 +416,14 @@ export async function agyTranscriptPage(path: string, page: ConversationPage = {
       const read = transcriptPageRead("agy-transcript", path, page, codexHome, projection, fd);
       const model = projection.model ?? read.metadata.model;
       const reasoning_effort = projection.model !== null ? projection.reasoning_effort : (projection.reasoning_effort ?? read.metadata.reasoning_effort);
-      const metadata = { ...read.metadata, model, reasoning_effort };
+      const context = projection.context_used !== null ? { used: projection.context_used, window: null } : read.metadata.context;
+      const metadata = { ...read.metadata, model, reasoning_effort, ...(context !== undefined && { context }) };
       return {
         ...read,
         metadata,
         activity: projection.activity,
         // a stopped reply ends the turn in the database alone, the ledger unchanged: the version must still move
-        version: answerVersion(read.version, `${model}\0${reasoning_effort}\0${projection.activity}`),
+        version: answerVersion(read.version, `${model}\0${reasoning_effort}\0${projection.activity}\0${context?.used ?? ""}`),
       };
     }, authorized);
   }

@@ -251,7 +251,7 @@ export function agyStartScreenUnused(screen: string, pasted?: string): boolean {
   while (end >= 0 && visible[end]!.trim() === "") end--;
   if (end < 2) return false;
   const last = visible[end]!;
-  const footer = /^\s*\? for shortcuts(?:\s|$)/u.test(last);
+  const footer = /^\s*\? for shortcuts(?:\s|$)/u.test(last) || agyCustomStatusLine(last) !== null;
   const firstPaste = pasted !== undefined && /Antigravity CLI 1\.6\.\d+\s*$/u.test(all[header]!);
   // The right-aligned mode, model and effort can remain after the left hint disappears.
   const modelOnly = firstPaste && /^ {2,}\S/u.test(last) && !/^\s*esc to cancel\b/iu.test(last)
@@ -390,7 +390,25 @@ export function stripAgyFooterSuffixes(row: string): string {
   return row.replace(AGY_TASKS_SUFFIX, "").replace(AGY_USAGE_SUFFIX, "").replace(AGY_TASKS_SUFFIX, "");
 }
 
+const AGY_CUSTOM_STATUS = /^\s*(\S(?:[^|]*\S)?)\s+\|\s+ctx\s+\d+%/u;
+const AGY_CUSTOM_PAREN_EFFORT = /^(.*\S)\s+\((none|minimal|extra-low|low|medium|high|xhigh|max)\)$/iu;
+
+/** What a custom `statusLine` of the form `Model (Effort) | ctx xx% | ...` names. */
+function agyCustomStatusLine(line: string): Screen | null {
+  const raw = AGY_CUSTOM_STATUS.exec(line)?.[1]?.trim();
+  if (!raw) return null;
+  const paren = AGY_CUSTOM_PAREN_EFFORT.exec(raw);
+  return paren
+    ? { model: paren[1]!.trim(), reasoning_effort: paren[2]!.toLowerCase() }
+    : { model: raw, reasoning_effort: null };
+}
+
 function agyScreen(lines: string[]): Screen {
+  const last = lines.filter((line) => line.trim() !== "").at(-1);
+  return (last === undefined ? null : agyCustomStatusLine(last)) ?? agyOwnRow(lines);
+}
+
+function agyOwnRow(lines: string[]): Screen {
   let end = lines.length - 1;
   while (end >= 0 && lines[end]!.trim() === "") end--;
   if (end < 0) return NOTHING;

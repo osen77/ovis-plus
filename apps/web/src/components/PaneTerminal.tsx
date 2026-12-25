@@ -1139,6 +1139,17 @@ export function PaneTerminal({
           // render. Its lists (background tasks, side conversations) only read, so their rows stay usable
           role={viewOnly ? "observe" : role}
           onOpenHistory={historyOffered ? onOpenHistory : undefined}
+          onAgySwitch={machineId === "local" && agent === "agy" ? async (command) => {
+            if (paneRef.current !== paneId || observeRef.current || endedRef.current || heldRef.current) {
+              throw new Error("当前会话未就绪，请稍后再试");
+            }
+            const sent = await submitComposerMessage(command, "immediate", undefined, false, undefined, undefined, true);
+            if (!sent || !sent.ok || sent.pending || sent.unconfirmed) {
+              throw new Error(sent && !sent.ok && sent.message ? sent.message : "切换未确认，请检查终端");
+            }
+            window.setTimeout(() => { if (paneRef.current === paneId) setChatRefresh((current) => current + 1); }, 450);
+          } : undefined}
+          agySwitchDisabled={answering !== null || heldByOpenQueue || peek !== null || !connected || held}
           greeting={greetingDue ? (
             <div className={`${COMPOSER_GREETING_BASE_CLS}${greeted ? "" : " is-out invisible"}`} ref={greetingRef} aria-hidden={greeted ? undefined : true}>
               <p className="composer-greeting-title m-0 text-text-strong text-display font-semibold tracking-[var(--tracking-display)] leading-[var(--lh-tight)]">{t("What should {agent} do in {folder}?", { agent: agentDisplayLabel(agent), folder })}</p>

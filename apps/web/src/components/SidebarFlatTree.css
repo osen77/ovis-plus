@@ -1,0 +1,99 @@
+/* [local patch: sidebar-flat-tree] Imported by tailwind.css outside every cascade layer: rows are drawn by Tailwind
+   utilities since 0.5.19, and a rule in Sidebar.css (layer legacy) would lose to them. */
+.sidebar-shell {
+  --side-gutter: var(--space-2);
+}
+
+/* The workspaces alone: no Agents section or divider under them. Kept while grouped by state (is-agents-first) and in
+   the list switch's Agents view (is-agents-only). */
+.sidebar-shell:not(.is-agents-first, .is-agents-only) > :is(.sidebar-split, .agents-sidebar) {
+  display: none;
+}
+.sidebar-shell:not(.is-agents-first, .is-agents-only) > .pcs-sidebar {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  padding-top: var(--space-1);
+}
+
+.sidebar-pinned { padding: 6px var(--space-1) var(--space-1); }
+.sidebar-pinned + ul { margin-top: var(--space-1); }
+.sidebar-footer {
+  padding-top: var(--space-1);
+  padding-bottom: calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+}
+
+/* Row density */
+.machine-workspaces:not(.is-two-line) .workspace-group + .workspace-group { margin-top: var(--space-1); }
+@media (pointer: fine) {
+  .machine-workspaces:not(.is-two-line) { --side-row: 28px; }
+}
+@media (pointer: coarse) {
+  .sidebar-shell { --side-row: 34px; }
+  .machine-workspaces:not(.is-two-line) .workspace-group:has(> .workspace-agents) > .workspace-header { min-height: 28px; }
+  .machine-workspaces:not(.is-two-line) .workspace-group:has(> .workspace-agents) > .workspace-header .row-menu-toggle { height: 28px; }
+}
+
+/* Workspace rows: no folder or favicon, a quiet name; a row whose agent is selected stays quiet */
+.workspace-header > :is(.sidebar-mark, .workspace-favicon) { display: none; }
+.workspace-name { font-size: var(--fs-sm); }
+.workspace-group:not(.is-selected) > .workspace-header .workspace-name {
+  color: color-mix(in srgb, var(--text-dim) 72%, var(--bg-nav));
+}
+.workspace-group.is-selected.has-selected-agent > .workspace-header .workspace-name {
+  color: var(--text-dim);
+  font-weight: var(--fw-regular);
+}
+@media (hover: hover) {
+  .workspace-group:not(.is-selected) > .workspace-header:hover .workspace-name { color: var(--text-dim); }
+  .workspace-group.is-selected.has-selected-agent > .workspace-header:hover .workspace-name { color: var(--text); }
+}
+.workspace-header { padding-left: var(--space-2); }
+.workspace-header:has(> .workspace-toggle, > .workspace-select > .sidebar-mark) { padding-left: 0; }
+.worktree-children .workspace-header { padding-left: var(--side-box); }
+
+/* Agent rows: no tree lines, their mark at the workspace name's edge */
+.workspace-agents { --agent-indent: var(--space-2); }
+.worktree-children .workspace-agents { --agent-indent: calc(var(--side-box) + var(--space-2)); }
+.workspace-agent-select > .sidebar-mark {
+  flex: 0 0 var(--icon-size-md);
+  width: var(--icon-size-md);
+  margin-inline-end: 0;
+}
+.workspace-agent-select > .sidebar-mark svg { width: var(--icon-size-md); height: var(--icon-size-md); }
+.workspace-agent-place,
+.workspace-agent-badges:empty,
+.workspace-agent-select::before,
+.workspace-agent-select::after,
+.worktree-children .workspace-group:not(:last-child) .workspace-agent::before { display: none; }
+
+/* Status column: narrow, none where there is no status, and not on a workspace whose agents show their own */
+.workspace-group:has(> .workspace-agents) > .workspace-header .workspace-select > .sidebar-pane-meta { display: none; }
+:is(.workspace-select, .workspace-agent-select) > .sidebar-pane-meta { width: var(--space-5); }
+.workspace-select { padding-right: var(--space-1); }
+.workspace-header,
+.workspace-agent-select { padding-right: var(--space-5); }
+.workspace-agent-select:not(:has(.sidebar-status-dot, .sidebar-status-mark, .sidebar-status-glyph, .badge-restore-error)) { padding-right: var(--space-2); }
+.workspace-group:has(> .workspace-agents) > .workspace-header,
+.workspace-header:not(:has(.sidebar-status-dot, .sidebar-status-mark, .sidebar-status-glyph, .badge-restore-error)) { padding-right: 0; }
+
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  /* over the row's end, where upstream lays it out over the row (a pull request badge keeps it in the row) */
+  .machine-workspaces:not(.is-two-line) .workspace-header > .workspace-actions:last-child { right: var(--space-5); }
+  .machine-workspaces:not(.is-two-line) .workspace-group:has(> .workspace-agents) > .workspace-header > .workspace-actions:last-child,
+  .machine-workspaces:not(.is-two-line) .workspace-header:not(:has(.sidebar-status-dot, .sidebar-status-mark, .sidebar-status-glyph, .badge-restore-error)) > .workspace-actions:last-child { right: 0; }
+}
+
+/* By state */
+.agent-item:not([data-state-said], [data-state-own]) {
+  --agent-tail: var(--space-5);
+  padding-right: var(--space-5);
+}
+.agent-item:not([data-state-said], [data-state-own]) > .agent-row > .agent-row-state { width: var(--space-5); }
+.agent-item:not(:has(.sidebar-status-dot, .sidebar-status-mark, .sidebar-status-glyph, .badge-restore-error)) { padding-right: 0; }
+.agent-item:not(:has(.sidebar-status-dot, .sidebar-status-mark, .sidebar-status-glyph, .badge-restore-error)) > .agent-row { padding-right: var(--space-2); }
+
+/* Phone: a 28px "…" at the row's end; upstream's ::before keeps its touch target */
+@media (pointer: coarse), (max-width: 768px) {
+  :is(.workspace-actions, .workspace-agent-actions, .agent-actions) .row-menu-toggle { width: 28px; }
+}

@@ -1,3 +1,4 @@
+import { rememberedAgySelection } from "./agyLaunch.ts";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentModels, AgentModelsMissing } from "../../../../packages/protocol/agent-models.ts";
 import { launchCatalog } from "./launchModels.ts";
@@ -36,7 +37,7 @@ export function useLaunchAgent(initial: () => string, settings: LaunchDefaultSet
   const [draft, setDraft] = useState<Draft>(() => ({ kind: initial() }));
   const { kind, ...edits } = draft;
   const catalog = useLaunchCatalog(kind, discover);
-  const draftSelection = { ...launchDefaults(kind, settings), ...edits };
+  const draftSelection = { ...launchDefaults(kind, settings), ...(kind === "agy" && rememberedAgySelection()), ...edits };
   // The form and its submit handler must see the same selection in the same render.
   // Only an explicit effort needs discovery. A launch without --effort can proceed immediately.
   const checkingEffort = catalog.pending && !!draftSelection.effort;

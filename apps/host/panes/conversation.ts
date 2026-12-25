@@ -264,6 +264,13 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     // /clear reports working for a moment (#2550)
     const status = snapshot.panes.find((pane) => pane.pane_id === paneId)?.agent_status;
     if ((status === "working" && error.source !== "claude-transcript" && error.source !== "agy-transcript") || status === "blocked") throw error;
+    if (error.source === "agy-transcript") {
+      const agyPane = snapshot.panes.find((pane) => pane.pane_id === paneId);
+      const before = agyPane ? await resolveAgyStore(agyPane) : null;
+      const read = before && before.session === error.sessionId ? await screenMetadata("agy-transcript") : null;
+      const after = read !== null && agyPane ? await resolveAgyStore(agyPane) : null;
+      return notBegun(error.source, `unwritten:${error.sessionId}`, read !== null && sameAgyStore(before!, after) ? read : undefined);
+    }
     return notBegun(error.source, `unwritten:${error.sessionId}`);
   };
 
@@ -325,7 +332,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       throw error;
     }
     if (page.before !== undefined || page.since !== undefined || page.from !== undefined) throw new HistoryChanged();
-    return await notBegun(launch.source, launch.historyId);
+    return await notBegun(launch.source, launch.historyId, launch.source === "agy-transcript" ? await screenMetadata("agy-transcript") : undefined);
   }
   if (resolved.source === "dsh-transcript") {
     rememberPaneRead(paneId, resolved.path);

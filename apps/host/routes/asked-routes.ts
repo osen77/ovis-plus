@@ -23,6 +23,8 @@ import { catalogLocate, handleSideQuestionRequest } from "../panes/side-question
 import { paneContext } from "../agents/common/pane-context.ts";
 import { handleSessionHistoryRequest, handleSessionResumeRequest, SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
 import { handleStoppedSessionsRequest } from "./stopped-sessions-routes.ts";
+import { handleSessionSearchRequest } from "./session-search-routes.ts";
+import { SESSION_SEARCH_PATH } from "../../../packages/protocol/session-search.ts";
 import { STOPPED_SESSIONS_PATH } from "../../../packages/protocol/stopped-sessions.ts";
 import { setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
@@ -116,6 +118,11 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
     locate: catalogLocate(agentDetector),
   });
   if (sideQuestionResponse) return sideQuestionResponse;
+
+  if (pathname.startsWith(`${SESSION_SEARCH_PATH}/`)) {
+    ctx.timeout(request, 30);
+    return handleSessionSearchRequest(request, url, { readOnly });
+  }
 
   if (pathname === SESSION_HISTORY_PATH) {
     setRequestRoute(SESSION_HISTORY_PATH);

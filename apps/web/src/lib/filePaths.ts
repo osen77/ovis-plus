@@ -1,3 +1,4 @@
+import { splitKnownNames } from "./knownPaths.ts";
 import { createContext } from "react";
 
 const LINE_SUFFIX = /(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/;
@@ -62,7 +63,7 @@ function* pathMatches(text: string): Generator<{ index: number; 0: string; 1: st
   }
 }
 
-export function splitFilePaths(text: string, end = text.length): (string | { path: string })[] {
+function splitFilePathsRaw(text: string, end = text.length): (string | { path: string })[] {
   const parts: (string | { path: string })[] = [];
   let offset = 0;
   for (const match of pathMatches(text)) {
@@ -104,4 +105,9 @@ export function pathParts(path: string): { folder: string; stem: string; extensi
   return dot > 0 && dot < name.length - 1
     ? { folder, stem: name.slice(0, dot), extension: name.slice(dot) }
     : { folder, stem: name, extension: "" };
+}
+
+// [local patch: context-file-paths]
+export function splitFilePaths(...args: Parameters<typeof splitFilePathsRaw>): ReturnType<typeof splitFilePathsRaw> {
+  return splitFilePathsRaw(...args).flatMap((part) => typeof part === "string" ? splitKnownNames(part) : [part]);
 }

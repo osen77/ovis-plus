@@ -24,6 +24,6 @@ git rm -rqf . ; cp -R "$tmp/src/." .
 mv README.md README.upstream.md; rm -rf .github      # 上游的自动任务不在这里跑
 cp -R "$tmp/keep/." .
 git add -A
-git diff --cached --quiet || git commit -qm "Ovis $tag（上游 ${rev:0:12}）+ 本地补丁"
+git diff --cached --quiet || git commit -qm "Ovis ${tag}（上游 ${rev:0:12}）+ 本地补丁"
 git tag -f "$tag"
-echo "好了：$tag。检查没问题后推送：git push origin main && git push -f origin $tag"
+echo "好了：${tag}。检查没问题后推送：git push origin main && git push -f origin $tag"

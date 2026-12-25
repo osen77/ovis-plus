@@ -19,6 +19,11 @@ platforms = ["windows"]
 command = ["sh", "scripts/with-bun.sh", "apps/cli/plugin-launch.ts", "install"]
 platforms = ["linux", "macos"]
 
+# ccs, which the session search reads; only where there is none yet
+[[build]]
+command = ["sh", "scripts/install-ccs.sh"]
+platforms = ["linux", "macos"]
+
 [[build]]
 command = ["bun", "apps/cli/plugin-launch.ts", "install"]
 platforms = ["windows"]

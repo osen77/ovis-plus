@@ -23,10 +23,10 @@ now=$(sed -n 's/^ *"\{0,1\}version"\{0,1\}: *"\{0,1\}\([0-9.]*\)"\{0,1\},\{0,1\}
 first="${base%.*}.$(( ${base##*.} * 1000 + 1 ))"
 version=$first
 if [ -n "$now" ] && [ "$(printf '%s\n%s\n' "$first" "$now" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$now" ]; then
-  [ "${now%.*}" = "${base%.*}" ] && [ $(( ${now##*.} / 1000 )) = "${base##*.}" ] || { echo "已发布的 $now 比这份源码（$base）新" >&2; exit 1; }
+  [ "${now%.*}" = "${base%.*}" ] && [ $(( ${now##*.} / 1000 )) = "${base##*.}" ] || { echo "已发布的 $now 比这份源码（${base}）新" >&2; exit 1; }
   version="${now%.*}.$(( ${now##*.} + 1 ))"
 fi
-echo "打包 $version（线上：${now:-还没有}）"
+echo "打包 ${version}（线上：${now:-还没有}）"
 
 out=$(mktemp -d "${TMPDIR:-/tmp}/ovis-publish.XXXXXX"); trap 'rm -rf "$out"' EXIT
 want=
@@ -35,7 +35,7 @@ for arch in arm64 x64; do
   rm -rf apps/desktop/dist
   (cd apps/desktop && OVIS_BUILD_ARCH=$arch OVIS_BUILD_VERSION=$version bun scripts/build.ts) > "$out/$arch.log" 2>&1 || { tail -30 "$out/$arch.log" >&2; exit 1; }
   app=$(ls -d apps/desktop/dist/mac*/Ovis.app); res="$app/Contents/Resources"
-  bad() { echo "$arch：$1" >&2; exit 1; }
+  bad() { echo "${arch}：$1" >&2; exit 1; }
   codesign --verify --deep --strict "$app" || bad "签名无效"
   [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ] || bad "版本号不对"
   for program in "$app/Contents/MacOS/Ovis" "$res/ovis/server/ovis-server" "$res/ovis/bin/herdr-core" "$res/ovis/server/bin/ovis-pty-sidecar"; do
@@ -75,4 +75,4 @@ for zip in "$PUBLISH_DIR"/Ovis-*-mac-*.zip; do
   case "$zip" in *"/Ovis-$version-mac-"*|*"/Ovis-${now:-none}-mac-"*) ;; *) rm -f "$zip" ;; esac
 done
 git rev-parse HEAD > "$out/commit"; put "$out/commit" commit
-echo "已发布 $version：$PUBLISH_DIR"
+echo "已发布 ${version}：$PUBLISH_DIR"

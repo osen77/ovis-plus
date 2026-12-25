@@ -1,0 +1,20 @@
+{
+  "name": "@ovis/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Typed client SDK unifying Ovis host APIs and hc terminals",
+  "purpose": "Typed client SDK unifying Ovis host APIs and hc terminals.",
+  "exports": {
+    ".": "./index.ts",
+    "./core": "./core.ts",
+    "./host": "./host.ts",
+    "./local": "./local.ts"
+  },
+  "dependencies": {
+    "@ovis/hc": "workspace:*",
+    "@ovis/protocol": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

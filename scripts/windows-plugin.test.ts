@@ -1,0 +1,278 @@
+import { expect, it, onTestFinished } from "bun:test";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { socketAddress } from "../apps/host/herdr/legacy/socket.ts";
+import { descendantProcesses, windowsProcessTable } from "../apps/host/platform/windows-processes.ts";
+import { updateStateDir } from "../apps/host/platform/update-state.ts";
+
+/**
+ * Removes a fixture's scratch folder, again while Windows still holds something in it: a process the
+ * test started, or a scan of an executable it copied there, can keep a handle open for a moment
+ * after the process is gone (#1907). Still fails, with the last error, once 10 s have passed.
+ */
+async function removeScratch(scratch: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      rmSync(scratch, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (!["EPERM", "EBUSY", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      if (Date.now() > deadline) throw error;
+    }
+    await Bun.sleep(100);
+  }
+}
+
+it.skipIf(process.platform !== "win32")("runs the Windows launcher with executable and npm shim installations in literal percent paths", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "ovis bun shim "));
+  const prefix = join(scratch, "npm %OS% !OS! ^x prefix");
+  const bin = join(prefix, ".bun", "bin");
+  mkdirSync(bin, { recursive: true });
+  const launcher = join(prefix, "plugin.ps1");
+  copyFileSync(join(import.meta.dir, "plugin.ps1"), launcher);
+  const result = join(scratch, "arguments.json");
+  writeFileSync(join(prefix, "plugin-launch.ts"), `
+    await Bun.write(${JSON.stringify(result)}, JSON.stringify(process.argv.slice(2)));
+    process.exit(process.argv[2] === "status" ? 7 : 0);
+  `);
+  // This executable is private to the fixture, never installed on the host.
+  const executable = join(scratch, "runtime.exe");
+  copyFileSync(process.execPath, executable);
+  writeFileSync(join(bin, "bun.ps1"), "throw 'PowerShell shim must never run'");
+  writeFileSync(join(bin, "bun.cmd"), `@echo off\r\n"${executable}" %*\r\nexit /b %errorlevel%\r\n`);
+  try {
+    for (const installation of ["cmd", "exe"]) {
+      if (installation === "exe") copyFileSync(executable, join(bin, "bun.exe"));
+      const probe = `$env:PATH = '${bin.replaceAll("'", "''")}'; $bun = Get-Command bun -CommandType Application | Select-Object -First 1; Write-Output $bun.CommandType; Write-Output $bun.Source`;
+      const resolution = Bun.spawn(["powershell.exe", "-NoProfile", "-EncodedCommand", Buffer.from(probe, "utf16le").toString("base64")], {
+        windowsHide: true, stdout: "pipe", stderr: "pipe",
+      });
+      const [resolved, resolutionError, resolutionCode] = await Promise.all([
+        new Response(resolution.stdout).text(), new Response(resolution.stderr).text(), resolution.exited,
+      ]);
+      expect(resolutionCode, resolutionError).toBe(0);
+      expect(resolved.trim().split(/\r?\n/)).toEqual(["Application", join(bin, `bun.${installation}`)]);
+      // a command's flags go on with it (link --code); anything that is not a plain flag is refused before Bun runs
+      for (const [command, ...rest] of [["start"], ["status"], ["link", "--code", "--google"], ["link", "a&b"], ["link", "--code=%OS%"]] as [string, ...string[]][]) {
+        const refused = rest.some((flag) => !/^--[a-z][a-z-]*$/.test(flag));
+        rmSync(result, { force: true });
+        const child = Bun.spawn(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, command, ...rest], {
+          windowsHide: true,
+          env: { ...process.env, USERPROFILE: prefix, HERDR_PLUGIN_STATE_DIR: scratch },
+          stdout: "pipe", stderr: "pipe",
+        });
+        const timeout = setTimeout(() => child.kill(), 15_000);
+        try {
+          const [out, err, code] = await Promise.all([
+            new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+          ]);
+          if (refused) {
+            expect(code, `${installation} ${command} ${rest.join(" ")}: ${out}${err}`).not.toBe(0);
+            expect(existsSync(result)).toBe(false);
+            continue;
+          }
+          expect(code, `${installation} ${command}: ${out}${err}`).toBe(command === "status" ? 7 : 0);
+          expect(JSON.parse(readFileSync(result, "utf8"))).toEqual([command, ...rest]);
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+    }
+  } finally {
+    await removeScratch(scratch);
+  }
+}, 70_000);
+
+it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops its owned tree and restarts on Windows", async () => {
+  // CI's runs take 15-21 s; one ran into the 90 s timeout with no word of where (#5454): a run that does not
+  // finish prints every step it took, each with its time, and the server's log
+  const began = Date.now();
+  const steps: string[] = [];
+  const step = (what: string) => { steps.push(`${Date.now() - began} ms ${what}`); };
+  let finished = false;
+  const root = join(import.meta.dir, "..");
+  const scratch = mkdtempSync(join(tmpdir(), "herdr windows plugin "));
+  onTestFinished(() => {
+    if (finished) return;
+    console.error(["the test ended before its cleanup did; its steps:", ...steps].join("\n"));
+    const log = join(scratch, "plugin-state", "server.log");
+    if (existsSync(log)) console.error(`server.log:\n${readFileSync(log, "utf8").slice(-4000)}`);
+  });
+  const bin = join(scratch, ".bun", "bin");
+  mkdirSync(bin, { recursive: true });
+  copyFileSync(process.execPath, join(bin, "bun.exe"));
+  const manifest = Bun.TOML.parse(readFileSync(join(root, "herdr-plugin.toml"), "utf8")) as {
+    startup: { command: string[]; platforms: string[] }[];
+    actions: { id: string; command: string[]; platforms?: string[] }[];
+  };
+  const socket = join(scratch, "herdr.sock");
+  writeFileSync(socket, "test");
+  const transcript = join(scratch, ".omp", "agent", "sessions", "history.jsonl");
+  mkdirSync(dirname(transcript), { recursive: true });
+  writeFileSync(transcript, JSON.stringify({ type: "message", message: { role: "user", content: [{ type: "text", text: "saved history" }] } }) + "\n");
+  // An isolated Herdr wire peer: no real sessions, panes, plugin registry or push keys.
+  const peer = createServer(connection => {
+    let buffer = "";
+    connection.on("error", error => {
+      if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error; // the forced stop can close a reply's pipe
+    });
+    connection.on("data", data => {
+      buffer += data.toString();
+      if (!buffer.includes("\n")) return;
+      const request = JSON.parse(buffer.trim());
+      const result = request.method === "ping"
+        ? { version: "0.9.3", protocol: 22, capabilities: { direct_terminal_attach: false } }
+        : request.method === "agent.get" ? { agent: { agent_session: { kind: "path", value: transcript } } }
+        : { snapshot: { workspaces: [], panes: [{ pane_id: "history", agent: "omp", cwd: scratch }], tabs: [] } };
+      connection.end(JSON.stringify({ id: request.id, result }) + "\n");
+    });
+  });
+  await new Promise<void>((resolve, reject) => { peer.once("error", reject); peer.listen(socketAddress(socket), resolve); });
+  const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = reservation.port!;
+  await reservation.stop(true);
+  const config = join(scratch, "config");
+  const state = join(scratch, "plugin-state");
+  mkdirSync(config);
+  writeFileSync(join(config, ".env"), `HOST=127.0.0.1\nPORT=${port}\n`);
+  const env: Record<string, string | undefined> = { ...process.env, HOME: undefined, USERPROFILE: scratch, APPDATA: join(scratch, "appdata"),
+    Path: ["taskkill", "powershell", "git"].map(tool => dirname(Bun.which(tool)!)).join(";"),
+    HERDR_SOCKET: socket, HERDR_SOCKET_PATH: socket, HERDR_PLUGIN_ROOT: undefined,
+    HERDR_PLUGIN_STATE_DIR: state, HERDR_PLUGIN_CONFIG_DIR: config, OVIS_STATE_DIR: join(scratch, "app-state"),
+    OVIS_AUTO_UPDATE: "0", OVIS_TOKEN: "", HOST: "127.0.0.1", PORT: String(port),
+    OVIS_FROM_SOURCE: "1" };
+  delete env["PATH"];
+  const run = async (command: string, expectedCode = 0) => {
+    const entry = command === "start" ? manifest.startup.find(entry => entry.platforms.includes("windows"))
+      : manifest.actions.find(entry => entry.id === `${command}-windows` && entry.platforms?.includes("windows"));
+    const child = Bun.spawn(entry!.command, { cwd: root, windowsHide: true, env, stdout: "pipe", stderr: "pipe" });
+    step(`${command} started (pid ${child.pid})`);
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text().then(text => { step(`${command} stdout closed`); return text; }),
+      new Response(child.stderr).text().then(text => { step(`${command} stderr closed`); return text; }),
+      child.exited.then(exit => { step(`${command} exited ${exit}`); return exit; }),
+    ]);
+    expect(code, err + out + (existsSync(join(state, "server.log")) ? readFileSync(join(state, "server.log"), "utf8") : "")).toBe(expectedCode);
+    return out;
+  };
+  try {
+    await run("start");
+    const health = await (await fetch(`http://127.0.0.1:${port}/api/health`)).json() as { herdr: { terminal_mirror: boolean } };
+    expect(health.herdr.terminal_mirror).toBe(true);
+    expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toContain('<div id="root"');
+    const history = await (await fetch(`http://127.0.0.1:${port}/api/pane/conversation?pane_id=history`)).json() as { source: string; turns: unknown[] };
+    expect(history.source).toBe("omp-transcript");
+    expect(JSON.stringify(history.turns)).toContain("saved history");
+    // The spawned server must retain git on Windows' usual mixed-case Path key.
+    const updates = await (await fetch(`http://127.0.0.1:${port}/api/updates`)).json() as { current_revision: string | null };
+    expect(updates.current_revision).toMatch(/^[a-f0-9]{40}$/);
+    const pid = Number(readFileSync(join(state, "server.pid"), "utf8").trim());
+    step("process table read");
+    const rows = await windowsProcessTable(30_000);
+    step("process table returned");
+    // Windows keeps a dead parent's number on its children and hands that number on: a plain parent
+    // walk can reach unrelated processes (this test's own runner among them) that never exit
+    const owned = new Set([pid, ...descendantProcesses(rows, pid).map(member => member.pid)]);
+    const birth = new Map(rows.map(row => [row.pid, row.started]));
+    expect(owned.size).toBeGreaterThanOrEqual(3);
+    for (let attempt = 0; attempt < 3; attempt++) await run("start");
+    expect(Number(readFileSync(join(state, "server.pid"), "utf8"))).toBe(pid);
+    const record = statSync(join(state, "server.pid"));
+    const owner = readFileSync(join(state, "server.owner"), "utf8");
+    try {
+      // with no creation time recorded, a matching app started after an old PID record is not its owner
+      // (a recorded creation time that matches decides alone: plugin-stop-identity.test.ts)
+      writeFileSync(join(state, "server.owner"), `${JSON.stringify({ pid, birth_unknown: true })}\n`);
+      utimesSync(join(state, "server.pid"), record.atime, new Date(0));
+      await run("stop", 1);
+      expect((await fetch(`http://127.0.0.1:${port}/api/health`)).ok).toBe(true);
+    } finally { writeFileSync(join(state, "server.owner"), owner); utimesSync(join(state, "server.pid"), record.atime, record.mtime); }
+    await run("stop");
+    step("waiting for the owned tree to end");
+    const deadline = Date.now() + 10_000;
+    const stillOwned = () => [...owned].filter(member => {
+      try { process.kill(member, 0); return true; }
+      catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+    });
+    let remaining = stillOwned();
+    while (remaining.length > 0 && Date.now() < deadline) {
+      await Bun.sleep(50);
+      remaining = stillOwned();
+    }
+    if (remaining.length > 0) {
+      // a number Windows handed to a new process after the stop is no longer the owned member
+      const now = new Map((await windowsProcessTable(30_000)).map(row => [row.pid, row.started]));
+      remaining = stillOwned().filter(member => {
+        const before = birth.get(member), after = now.get(member);
+        return before === undefined || after === undefined || before === after;
+      });
+    }
+    expect(remaining, "control: wait up to ten seconds for the Windows-owned process tree to disappear").toEqual([]);
+    expect(existsSync(join(state, "server.pid"))).toBe(false);
+    await run("start"); // forced Windows shutdown leaves a stale lock; restart must recover it
+    expect((await fetch(`http://127.0.0.1:${port}/api/health`)).ok).toBe(true);
+    await run("stop");
+    const unrelated = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 90000)"], { windowsHide: true, stdout: "ignore", stderr: "ignore" });
+    try {
+      writeFileSync(join(state, "server.pid"), String(unrelated.pid));
+      await run("stop", 1);
+      expect(() => process.kill(unrelated.pid, 0)).not.toThrow();
+      expect(existsSync(join(state, "server.pid"))).toBe(true);
+      rmSync(join(state, "server.pid"));
+      const staleLock = join(updateStateDir(root, port, env["OVIS_STATE_DIR"]), "supervisor.lock", "pid");
+      expect(existsSync(staleLock)).toBe(true);
+      writeFileSync(staleLock, String(unrelated.pid));
+      utimesSync(staleLock, new Date(0), new Date(0));
+      await run("start"); // a reused supervisor PID must not block restart or be terminated
+      expect((await fetch(`http://127.0.0.1:${port}/api/health`)).ok).toBe(true);
+      expect(() => process.kill(unrelated.pid, 0)).not.toThrow();
+      await run("stop");
+      // Simulate PID reuse after the process table was read: the table names the server, but the live process that holds
+      // the number now started at another time. The real CLI checks that on the process's handle, ends nothing and fails
+      // keeping the record: the table's time and the handle's can also differ by the DST hour for the server itself (#4006).
+      const preload = join(scratch, "stop-boundaries.ts");
+      {
+        writeFileSync(join(state, "server.pid"), String(unrelated.pid));
+        const row = { pid: unrelated.pid, parent: 0, path: process.execPath, commandLine: `"${process.execPath}" "${join(root, "apps", "host", "managed.ts")}"`, started: 1 };
+        // the table is read through kernel32, not a command a stand-in could answer (#5555): the stop is handed this one
+        writeFileSync(preload, `
+          Bun.spawnSync = ({ cmd }) => {
+            if (cmd[0] !== "taskkill") throw new Error("unexpected termination");
+            console.log("simulated tree termination");
+            return { exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), pid: 0 };
+          };
+          Bun.spawn = () => { throw new Error("unexpected probe"); };
+          Bun.plugin({ name: "stop-boundaries", setup(build) {
+            build.onLoad({ filter: /[\\\\/]apps[\\\\/]host[\\\\/]platform[\\\\/]windows-processes\\.ts$/ }, async ({ path }) => ({ loader: "ts",
+              contents: (await Bun.file(path).text()) + ${JSON.stringify(`\nwindowsProcessTable = async () => [${JSON.stringify(row)}];\n`)} }));
+          } });
+        `);
+        const stop = Bun.spawn([process.execPath, "--preload", preload, join(root, "apps", "cli", "plugin.ts"), "stop"],
+          { cwd: root, windowsHide: true, env, stdout: "pipe", stderr: "pipe" });
+        step("stop on a reused pid started");
+        const [out, err, code] = await Promise.all([new Response(stop.stdout).text(), new Response(stop.stderr).text(), stop.exited]);
+        step("stop on a reused pid exited");
+        expect(out, "regression (fails on main): taskkill was sent to a number another process holds now").not.toContain("simulated tree termination");
+        expect(code, out + err).toBe(1);
+        expect(err).toContain("could not stop Ovis: pid");
+        expect(out, "a mismatch on the handle is never reported as a reused pid").not.toContain("belongs to another process");
+        expect(() => process.kill(unrelated.pid, 0)).not.toThrow();
+        expect(existsSync(join(state, "server.pid")), "the record is kept").toBe(true);
+      }
+    } finally {
+      unrelated.kill(); await unrelated.exited;
+      if (existsSync(join(state, "server.pid")) && Number(readFileSync(join(state, "server.pid"), "utf8")) === unrelated.pid) {
+        rmSync(join(state, "server.pid"));
+      }
+    }
+  } finally {
+    step("cleanup");
+    if (existsSync(join(state, "server.pid"))) await run("stop");
+    await new Promise<void>(resolve => peer.close(() => resolve()));
+    await removeScratch(scratch);
+    finished = true;
+  }
+}, 90_000);

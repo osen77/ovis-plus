@@ -1,0 +1,48 @@
+node_modules/
+dist/
+# what `bun run typecheck` builds and remembers (scripts/typecheck.ts)
+.tsbuild/
+# the hosted shell, `bun run build:shell` (scripts/shell-build.ts)
+dist-shell/
+*.log
+.env
+evidence/
+.omo/
+.gjc/
+.herdr-web-ui/
+.ovis/
+# a check run's herdr config and state, when CHECK_DIR keeps it in the checkout (scripts/check.ts)
+.ci/
+.ci-cache/
+
+remote-bundles/
+
+# the release's Rust PTY host, installed by scripts/pty-sidecar.ts
+/bin/
+/pty-sidecar/
+
+# README demo videos: uploaded to GitHub, not committed
+docs/screenshots/*.mp4
+
+# the website, assembled by scripts/build-site.ts
+_site/
+
+# one-off screenshot and probe scripts kept inside the repo so imports resolve
+scripts/*.tmp.ts
+
+# the iOS app's bundled pages and demo, assembled by apps/mobile/scripts/build-web.ts
+apps/mobile/www/
+# the hosted origin it hands the native builds (apps/mobile/scripts/hosted-origin.ts)
+apps/mobile/android/app/hosted-origin.properties
+apps/mobile/ios/hosted-origin.generated.xcconfig
+# the hosted shell the phone apps carry (apps/mobile/scripts/bundled-shell.ts)
+apps/mobile/bundled-shell/
+
+# Play upload keys and their passwords (apps/mobile/store/android.md), wherever they are put: never committed
+*.jks
+*.keystore
+upload.properties
+
+# a telemetry report written at the root by mistake (scripts/telemetry-report.ts): not for the tree
+/telemetry-report*.md
+/telemetry-report*.html

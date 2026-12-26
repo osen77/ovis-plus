@@ -5,6 +5,7 @@ import type { MarketAgent, MarketAgentId, MarketChange, MarketItem, MarketRespon
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { takeMarketLink } from "../lib/market.ts";
 import { nativeTransport, setTransport } from "../lib/transport.ts";
 import { MarketPage, MarketUpdates } from "./SettingsMarketPage.tsx";
 
@@ -16,7 +17,9 @@ const FIGMA = item("figma", "available", { key: { label: "Token", url: "https://
 
 describe("Settings → Skill market", () => {
   let page: Page, market: MarketResponse, changes: MarketChange[], made: Record<string, unknown>[], opened: [string, boolean][], queued: unknown, refuse: { status: number; code: string; message: string } | null;
+  let signsIn = false, allowed = Promise.withResolvers<boolean>();
   beforeEach(() => {
+    signsIn = false; allowed = Promise.withResolvers();
     page = openPage("http://localhost:7317/");
     Object.defineProperty(page.window, "matchMedia", { configurable: true, writable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
     Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en"] });
@@ -32,6 +35,10 @@ describe("Settings → Skill market", () => {
         const change = JSON.parse(init.body as string) as MarketChange;
         changes.push(change);
         if (refuse !== null) return Response.json({ error: refuse }, { status: refuse.status });
+        if (change.action === "cancel") { allowed.resolve(false); return Response.json(market); }
+        const refused = (code: string) => Response.json({ error: { code, message: code } }, { status: 409 });
+        if (signsIn && change.action === "install" && !change.signIn) return refused("sign_in");
+        if (signsIn && change.signIn && !await allowed.promise) return refused("not_signed_in");
         const state = change.action === "install" ? "installed" as const : "available" as const;
         const set = (items: MarketItem[]) => items.map((each) => each.id === change.id ? { ...each, state } : each);
         market = change.kind === "skill" ? { ...market, skills: set(market.skills) } : { ...market, agents: market.agents.map((each) => each.id === change.agent ? { ...each, mcps: set(each.mcps) } : each) };
@@ -159,6 +166,53 @@ describe("Settings → Skill market", () => {
     await type("figd_abcdefgh"); await submit();
     await settle(() => document.querySelector("#market-key") === null);
     expect(changes.at(-1)).toEqual({ action: "install", kind: "mcp", id: "figma", agent: "omp", key: "figd_abcdefgh" });
+  });
+
+  const WIKI = { action: "install", kind: "mcp", id: "wiki", agent: "omp" } as const;
+  it("waits for the person to allow it in the browser, then has it installed", async () => {
+    signsIn = true; market = { ...market, agents: [agent("omp", [item("wiki")])] };
+    await open();
+    await press("MCP"); await press("Install wiki");
+    await settle(() => document.querySelector("form [role=status]") !== null);
+    expect(document.querySelector("form [role=status]")!.textContent).toContain("Press Allow in the browser on your PC");
+    await settle(() => changes.length === 2);
+    expect(changes).toEqual([WIKI, { ...WIKI, signIn: true }]);
+    allowed.resolve(true);
+    await settle(() => document.querySelector("form") === null && button("Remove wiki") !== undefined);
+    expect(document.body.textContent).toContain("Installed. New chats can use it.");
+  });
+  it("calls the sign-in off without a complaint, and says when it was not allowed", async () => {
+    signsIn = true; market = { ...market, agents: [agent("omp", [item("wiki")])] };
+    await open();
+    await press("MCP"); await press("Install wiki");
+    await settle(() => changes.length === 2);
+    await press("Cancel");
+    await settle(() => document.querySelector("form") === null && button("Install wiki")?.hasAttribute("disabled") === false);
+    expect([changes.at(-1), document.querySelector("[role=alert]")]).toEqual([{ action: "cancel", kind: "mcp", id: "wiki" }, null]);
+    allowed = Promise.withResolvers(); allowed.resolve(false);
+    await press("Install wiki");
+    await settle(() => document.querySelector("form [role=alert]") !== null);
+    expect(document.querySelector("form [role=alert]")!.textContent).toBe("It was not allowed, so nothing was installed.");
+  });
+
+  it("asks before it installs what a link named, into the agent picked there", async () => {
+    market = { ...market, agents: [agent("omp", [item("wiki")]), agent("codex", [item("wiki", "installed")])] };
+    takeMarketLink("?market=mcp:wiki");
+    await open();
+    await settle(() => document.querySelector("form") !== null);
+    expect([changes, document.querySelector("form")!.textContent]).toEqual([[], expect.stringContaining("about wiki")]);
+    const inside = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("form button")].find((each) => each.textContent === name);
+    await act(async () => { inside("Codex")!.click(); await Promise.resolve(); });
+    await settle(() => inside("Install") === undefined);
+    await act(async () => { inside("OMP")!.click(); await Promise.resolve(); });
+    await settle(() => inside("Install") !== undefined);
+    const submit = () => act(async () => { document.querySelector("form")!.dispatchEvent(new page.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event); await Promise.resolve(); });
+    await submit();
+    await settle(() => document.querySelector("form") === null);
+    expect(changes).toEqual([WIKI]);
+    await act(async () => { takeMarketLink("?market=skill:gone"); await Promise.resolve(); });
+    await settle(() => document.querySelector("[role=alert]") !== null);
+    expect(document.querySelector("[role=alert]")!.textContent).toBe("The skill market no longer has this one.");
   });
 
   it("says what is in the way, and tries again", async () => {

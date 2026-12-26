@@ -23,6 +23,7 @@ import { TerminalPage } from "./SettingsTerminalPage.tsx";
 import { AlertsPage } from "./SettingsAlertsPage.tsx";
 import { ExperimentalPage } from "./SettingsExperimentalPage.tsx";
 import { MarketPage, MarketUpdates } from "./SettingsMarketPage.tsx";
+import { onMarketWanted } from "../lib/market.ts";
 import { GitHubPage } from "./SettingsGitHubPage.tsx";
 import { ShortcutsPage } from "./SettingsShortcutsPage.tsx";
 import { DEVICES_SECTION, DevicesPage } from "./SettingsDevicesPage.tsx";
@@ -346,6 +347,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   const settingsScrollRef = useRef(0);
   const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "market" ? "Skill market" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "github" ? "GitHub" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "experimental" ? "Experimental" : "About");
   const openPage = (id: SettingsPage): void => { setKeyBarOpen(false); setChosen(id); };
+  useEffect(() => onMarketWanted(() => { setQuery(""); openPage("market"); }), []);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const words = useMemo(() => settingsQueryWords(query), [query]);

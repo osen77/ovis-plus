@@ -14,6 +14,7 @@ const readText = (file: string): string => {
   try { return readFileSync(file, "utf8"); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return ""; throw error; }
 };
+const session = (program: string): NonNullable<McpHome["session"]> => ({ program, login: (id) => ["mcp", "login", id], logout: (id) => ["mcp", "logout", id] });
 /** What an entry is to an agent that has no use for OMP's `timeout`. */
 const plain = ({ timeout: _omp, ...entry }: Entry): Entry => entry;
 
@@ -32,7 +33,7 @@ export function claudeHome(file: string, program: string, run: Run): McpHome {
     if (read(id) !== undefined) throw new Error("claude mcp remove left it there");
   };
   return {
-    id: "claude", name: "Claude Code", list: "claude", read, remove,
+    id: "claude", name: "Claude Code", list: "claude", read, remove, session: session(program),
     async write(id, entry) {
       const before = read(id);
       const add = (to: Entry) => run(program, ["mcp", "add-json", "-s", "user", id, "-"], { stdin: JSON.stringify(plain(to)) });
@@ -78,7 +79,7 @@ function without(text: string, id: string): string {
   return kept.join("\n");
 }
 
-export function codexHome(dir: string): McpHome {
+export function codexHome(dir: string, program = "codex"): McpHome {
   const file = join(dir, "config.toml");
   const parse = (text: string): Record<string, unknown> => {
     let config: unknown;
@@ -100,7 +101,7 @@ export function codexHome(dir: string): McpHome {
     if (!isDeepStrictEqual(others(text), others(next)) || (now === undefined) !== (entry === null)) throw new McpConfigUnreadable(file);
     writeWhole(file, next);
   };
-  return { id: "codex", name: "Codex", list: "codex", read, write: (id, entry) => change(id, entry), remove: (id) => { if (read(id) !== undefined) change(id, null); } };
+  return { id: "codex", name: "Codex", list: "codex", session: session(program), read, write: (id, entry) => change(id, entry), remove: (id) => { if (read(id) !== undefined) change(id, null); } };
 }
 
 export const isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;

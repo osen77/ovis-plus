@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFil
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { MarketAgentId, MarketItem } from "../../../../packages/protocol/market.ts";
+import { McpWantsSignIn } from "./sign-in.ts";
 import { readJsonSync } from "../../platform/fs-json.ts";
 
 /** `header`: where the key goes, after `prefix` */
@@ -54,6 +55,8 @@ export interface McpHome {
   readonly read: (id: string) => Entry | undefined;
   readonly write: (id: string, entry: Entry) => void | Promise<void>;
   readonly remove: (id: string) => void | Promise<void>;
+  /** its own command for a server's sign-in; OMP has none (sign-in.ts) */
+  readonly session?: { program: string; login: (id: string) => string[]; logout: (id: string) => string[] };
 }
 
 export function ompHome(ompDir: string): McpHome {
@@ -146,6 +149,9 @@ export function mcpEntry(offer: McpOffer, runner: Runner | null, key: string | n
     env: { ...runner.env, ...offer.server.env, ...(offer.key?.env !== undefined && key !== null ? { [offer.key.env]: key } : {}) }, timeout: 60_000 };
 }
 
+/** An entry with nothing in it to be known by: one that was signed in to, or is open to all. */
+export const byAddress = (entry: Entry | undefined): string | null => typeof entry?.["url"] === "string" && entry["headers"] === undefined ? entry["url"] : null;
+
 /** The name first: a stop between the two leaves a name with nothing behind it, not an entry nobody may remove. */
 export async function putMcp(home: McpHome, record: string, id: string, entry: Entry): Promise<void> {
   const named = readNames(record, home.list).includes(id);
@@ -168,8 +174,9 @@ export async function tryMcp(entry: Entry, { cwd, timeoutMs = 120_000 }: { cwd: 
     try {
       const answer = await fetch(String(entry["url"]), { method: "POST", body: HELLO, headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...entry["headers"] as Record<string, string> | undefined }, signal: AbortSignal.timeout(20_000) });
       await answer.body?.cancel();
+      if (answer.status === 401 && byAddress(entry) !== null) throw new McpWantsSignIn(answer.headers.get("www-authenticate") ?? "");
       if (!answer.ok) throw new Error(`it answered ${answer.status}`);
-    } catch (error) { throw new McpDidNotStart(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { throw error instanceof McpWantsSignIn ? error : new McpDidNotStart(error instanceof Error ? error.message : String(error)); }
     return;
   }
   const child = Bun.spawn([String(entry["command"]), ...entry["args"] as string[]], { cwd, env: { ...process.env, ...entry["env"] as Record<string, string> }, stdin: "pipe", stdout: "pipe", stderr: "ignore" });

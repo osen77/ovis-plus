@@ -121,7 +121,7 @@ local-patches/apply.sh ./ovis session-search context-percent
 | `protohub-connect` | 桌面版登录 ProtoHub 后自动配好 OMP 和 ph-cli |
 | `home-screen-pairing` | iPhone 加到主屏幕的图标打开就连上，不用再扫码 |
 | `omp-model-switch` | OMP 聊天里点模型名就能换模型和思考强度 |
-| `skill-market` | 设置里的技能市场：从 ProtoHub 一键安装技能和 MCP；只有 GitHub 链接的技能新开对话让 OMP 装，仓库变了显示有更新；MCP 装给选中的一个 Agent，默认 OMP |
+| `skill-market` | 设置里的技能市场：从 ProtoHub 一键安装技能和 MCP；只有 GitHub 链接的技能新开对话让 OMP 装，仓库变了显示有更新；MCP 装给选中的一个 Agent，默认 OMP，要登录的在浏览器里点一次「允许」；`ovis://market?item=mcp:figma` 直接打开那一项 |
 
 跟进官方新版本用 `local-patches/release.sh`，用法写在文件开头。
 

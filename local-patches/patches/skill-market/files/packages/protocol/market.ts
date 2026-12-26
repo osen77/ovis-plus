@@ -1,7 +1,8 @@
 /**
  * [local patch: skill-market] GET /api/market: the skills and MCP servers the ProtoHub this build signs in to offers,
  * each with its state on this PC. GET /api/market?offered=1 only says whether there is such a ProtoHub, asking nobody.
- * POST /api/market with a MarketChange installs or removes one and answers as GET does.
+ * POST /api/market with a MarketChange installs or removes one and answers as GET does. A server that wants a sign-in is
+ * refused with `sign_in`, and installed when asked again with `signIn`, which waits for the person to allow it in this PC's browser.
  */
 export const MARKET_PATH = "/api/market";
 
@@ -44,12 +45,14 @@ export interface MarketResponse {
 }
 
 export interface MarketChange {
-  action: "install" | "remove";
+  /** `cancel`: the sign-in an install is waiting for */
+  action: "install" | "remove" | "cancel";
   kind: MarketKind;
   id: string;
   /** for an MCP server; OMP where it is left out */
   agent?: MarketAgentId;
   key?: string;
+  signIn?: boolean;
 }
 
-export type MarketErrorCode = "signed_out" | "unreachable" | "gone" | "unsafe" | "taken" | "omp_missing" | "agent_config" | "key_needed" | "no_start" | "unwritable";
+export type MarketErrorCode = "signed_out" | "unreachable" | "gone" | "unsafe" | "taken" | "omp_missing" | "agent_config" | "key_needed" | "sign_in" | "not_signed_in" | "omp_old" | "no_start" | "unwritable";

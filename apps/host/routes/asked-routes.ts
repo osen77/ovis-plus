@@ -9,6 +9,7 @@ import { handleMarketRequest } from "./market-routes.ts";
 import { roots as skillFolders } from "../services/agent-skills.ts";
 import { ompConfigDir } from "../agents/omp/omp.ts";
 import { captureAgentCommand } from "../panes/agent-catalog-detect.ts";
+import { terminalLogin } from "../services/market/sign-in.ts";
 import { appBuild } from "../services/updates/app-revision.ts";
 import { homedir } from "node:os";
 import { handleFileRequest } from "./file-routes.ts";
@@ -79,6 +80,8 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
       run: (program, args, { env, stdin } = {}) => captureAgentCommand(program, args, {
         timeoutMs: 30_000, stdoutBytes: 4_096, cwd: user.home, env, stdin, path: process.platform === "win32" ? undefined : agentDetector.commandPath(program),
       }),
+      open: (page) => captureAgentCommand(process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open", [page], { timeoutMs: 10_000, stdoutBytes: 1_024 }),
+      login: (program, args, signal) => terminalLogin(program, args, { cwd: user.home, path: process.platform === "win32" ? undefined : agentDetector.commandPath(program), signal }),
     };
   }, (seconds) => ctx.timeout(request, seconds));
   if (marketResponse) return marketResponse;

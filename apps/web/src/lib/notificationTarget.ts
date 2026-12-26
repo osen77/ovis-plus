@@ -1,6 +1,7 @@
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { readLink, resolveLink, type AppLink } from "./deepLink.ts";
 import { desktopLinks, type DesktopLinks } from "./desktopLink.ts";
+import { takeMarketLink } from "./market.ts";
 
 export type NotificationPaneView = "chat" | "terminal";
 export type NotificationTarget = { machine_id: string; pane_id: string; view?: NotificationPaneView; workspace_id?: string; link?: AppLink };
@@ -86,6 +87,7 @@ export function notificationTargets(source?: MessageSource, links?: DesktopLinks
     else pending = target;
   };
   links?.onOpen((query) => {
+    if (takeMarketLink(query)) return;
     const target = linkTarget(query);
     if (target) take(target);
   });

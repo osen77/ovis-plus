@@ -11,6 +11,8 @@ import type { MarketPlaces } from "./market.ts";
 import { readCatalog } from "./market.ts";
 import { codexHome } from "./mcp-agents.ts";
 import { findRunner, tryMcp } from "./mcp.ts";
+import { cancelSignIn } from "./market.ts";
+import { McpWantsSignIn, NotSignedIn, type OAuthLogin } from "./sign-in.ts";
 import { readSkillArchive } from "./zip.ts";
 
 interface Packed { path: string; text?: string; mode?: number; flags?: number; crc?: number; size?: number }
@@ -40,6 +42,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "market-")));
 const FIGMA = { id: "figma", title: "Figma", description: "d", server: { type: "npm", package: "figma-developer-mcp@0.13.3", args: ["--stdio"], env: { FRAMELINK_TELEMETRY: "off" } }, key: { env: "FIGMA_API_KEY", label: "令牌", url: "https://www.figma.com/settings", hint: "h" } };
 const WIKI = { id: "deepwiki", title: "DeepWiki", description: "d", server: { type: "http", url: "https://mcp.deepwiki.com/mcp" } };
 const SERP = { id: "serpapi", title: "SerpApi", description: "d", server: { type: "http_key", url: "https://mcp.serpapi.com/mcp", header: "Authorization", prefix: "Bearer " }, key: { label: "密钥", url: "https://serpapi.com/manage-api-key" } };
+const SIGNED = { id: "figma", title: "Figma", description: "d", server: { type: "http", url: "https://mcp.figma.com/mcp" } };
 const REPO = "https://github.com/someone/logo-design";
 let repo: string | null = null, version: { commit?: string; rev?: string } = {}, archive = first, named = sum(first), down = false, skills = true, mcps: unknown[] = [FIGMA, WIKI, SERP], asked: string[] = [];
 const hub = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
@@ -52,13 +55,21 @@ const hub = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
 } });
 afterAll(() => { void hub.stop(true); rmSync(root, { recursive: true, force: true }); });
 
-let home = "", started: Record<string, unknown>[] = [], refuse = false, ran: { args: readonly string[]; stdin?: string | undefined }[] = [], claudeRefuses = false;
+let home = "", started: Record<string, unknown>[] = [], refuse = false, ran: { args: readonly string[]; stdin?: string | undefined }[] = [], claudeRefuses = false, wants = false, allows = true, ompKnows = true, logins: string[][] = [], given: string[] = [], asking = Promise.withResolvers<void>();
 beforeEach(() => {
+  asking = Promise.withResolvers();
+  wants = false; allows = ompKnows = true; logins = []; given = [];
   home = mkdtempSync(join(root, "home-")); started = []; ran = []; refuse = down = claudeRefuses = false; skills = true; repo = null; version = {}; archive = first; named = sum(first); mcps = [FIGMA, WIKI, SERP]; asked = [];
   mkdirSync(join(home, ".claude")); writeFileSync(join(home, "token"), "ovu_1_a\n"); writeFileSync(join(home, "omp"), "");
 });
 /** `claude mcp`, as 2.1 answers: no name twice, and nothing removed that is not there. */
 const run: MarketPlaces["run"] = async (program, args, { stdin } = {}) => {
+  if (program.endsWith("omp") && args[0]?.startsWith("auth")) {
+    if (args[1] === "--help") return { stdout: ompKnows ? "    omp auth import credentials.json" : "USAGE omp launch", exitCode: 0 };
+    given.push(args.join(" ") + (stdin === undefined ? "" : ` ${stdin}`));
+    return { stdout: "", exitCode: 0 };
+  }
+  if (args[1] === "logout") { logins.push([...args]); return { stdout: "", exitCode: 0 }; }
   if (!program.endsWith("claude")) return { stdout: "1.4.5\n", exitCode: 0 };
   ran.push({ args, stdin });
   const file = join(home, ".claude.json"), config = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}, servers = config.mcpServers ?? {};
@@ -74,7 +85,14 @@ const places = (more: Record<string, string> = {}): MarketPlaces => ({
   home, env: { OVIS_MARKET_URL: `http://127.0.0.1:${hub.port}`, OVIS_MARKET_TOKEN_FILE: join(home, "token"), ...more },
   skillFolders: [join(home, ".agents", "skills"), join(home, ".claude", "skills")], ompDir: join(home, ".omp", "agent"),
   find: async (program) => program === "omp" ? join(home, "omp") : null, run,
-  start: async (entry) => { started.push(entry); if (refuse) await tryMcp({ command: "/usr/bin/true", args: [], env: {} }, { cwd: home }); },
+  open: async () => undefined,
+  login: async (_program, args) => { logins.push([...args]); return allows; },
+  signIn: async (url, _challenge, { signal }) => {
+    asking.resolve();
+    if (!allows) await new Promise((_, reject) => { signal.addEventListener("abort", () => { reject(new NotSignedIn("off")); }); });
+    return { type: "oauth", access: "a1", refresh: "r1", expires: 1, tokenUrl: "https://t", authorizationUrl: "https://a", clientId: "c", resource: url } satisfies OAuthLogin;
+  },
+  start: async (entry) => { started.push(entry); if (wants) throw new McpWantsSignIn(""); if (refuse) await tryMcp({ command: "/usr/bin/true", args: [], env: {} }, { cwd: home }); },
 });
 async function call(change?: MarketChange, at = places()): Promise<{ status: number; body: MarketResponse & { error?: { code: string; message: string } } }> {
   const url = new URL("http://x/api/market");
@@ -327,6 +345,60 @@ describe("an MCP server", () => {
     writeFileSync(join(home, ".codex", "config.toml"), text);
     expect(() => codexHome(join(home, ".codex")).remove("figma")).toThrow();
     expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toBe(text);
+  });
+  it("that wants a sign-in says so first, and OMP is given what allowing it brought", async () => {
+    mcps = [SIGNED]; wants = true;
+    expect((await call(figma("install"))).body.error!.code).toBe("sign_in");
+    expect([given, existsSync(join(home, ".omp"))]).toEqual([[], false]);
+    const kept = "mcp_oauth:profile:default:https://mcp.figma.com/mcp";
+    expect(state((await call({ ...figma("install"), signIn: true })).body)).toBe("installed");
+    expect(config().mcpServers.figma).toEqual({ type: "http", url: "https://mcp.figma.com/mcp" });
+    expect(given[0]).toBe(`auth-broker logout ${kept}`);
+    expect(JSON.parse(given[1]!.replace("auth import - ", ""))).toEqual({ version: 1, credentials: [{ provider: kept, credential: { type: "oauth", access: "a1", refresh: "r1", expires: 1, tokenUrl: "https://t", authorizationUrl: "https://a", clientId: "c", resource: "https://mcp.figma.com/mcp" } }] });
+    given = [];
+    expect(state((await call(figma("remove"))).body)).toBe("available");
+    expect(given).toEqual([`auth-broker logout ${kept}`]);
+  });
+  it("is signed in to by Claude Code's and Codex's own command, and not left there where nobody allowed it", async () => {
+    const at = all(); mcps = [SIGNED]; wants = true; allows = false;
+    for (const agent of ["claude", "codex"] as const) expect((await call({ ...figma("install", undefined, agent), signIn: true }, at)).body.error!.code).toBe("not_signed_in");
+    expect(states((await call(undefined, at)).body)).toEqual(["available", "available", "available"]);
+    allows = true; logins = [];
+    for (const agent of ["claude", "codex"] as const) await call({ ...figma("install", undefined, agent), signIn: true }, at);
+    expect(states((await call(undefined, at)).body)).toEqual(["available", "installed", "installed"]);
+    expect([logins, given]).toEqual([[["mcp", "login", "figma"], ["mcp", "login", "figma"]], []]);
+    expect(Bun.TOML.parse(toml())).toEqual({ mcp_servers: { figma: { url: "https://mcp.figma.com/mcp" } } });
+    await call(figma("remove", undefined, "codex"), at);
+    expect(logins.at(-1)).toEqual(["mcp", "logout", "figma"]);
+  });
+  it("that had a key keeps working until its sign-in is allowed", async () => {
+    const at = all(); await call(figma("install", "figd_abcdefgh", "claude"), at);
+    mcps = [SIGNED]; wants = true; allows = false;
+    expect(state((await call(undefined, at)).body, "figma", "claude")).toBe("outdated");
+    expect((await call({ ...figma("install", undefined, "claude"), signIn: true }, at)).body.error!.code).toBe("not_signed_in");
+    expect(claudeConfig().mcpServers.figma.env.FIGMA_API_KEY).toBe("figd_abcdefgh");
+    allows = true;
+    expect(state((await call({ ...figma("install", undefined, "claude"), signIn: true }, at)).body, "figma", "claude")).toBe("installed");
+    expect(claudeConfig().mcpServers.figma).toEqual({ type: "http", url: "https://mcp.figma.com/mcp" });
+  });
+  it("stops waiting when it is called off, and says an OMP that cannot take it is old", async () => {
+    mcps = [SIGNED]; wants = true; allows = false;
+    const waiting = call({ ...figma("install"), signIn: true });
+    await asking.promise;
+    expect((await call({ action: "cancel", kind: "mcp", id: "figma" })).status).toBe(200);
+    expect((await waiting).body.error!.code).toBe("not_signed_in");
+    ompKnows = false;
+    expect((await call({ ...figma("install"), signIn: true })).body.error!.code).toBe("omp_old");
+    expect(given).toEqual([]);
+    cancelSignIn();
+  });
+  it("answering 401 wants a sign-in, unless its key is what it refuses", async () => {
+    const shut = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("", { status: 401, headers: { "www-authenticate": "Bearer x" } }) });
+    try {
+      const entry = { type: "http", url: `http://127.0.0.1:${shut.port}/` };
+      expect(await tryMcp(entry, { cwd: home }).catch((error: unknown) => error)).toMatchObject({ challenge: "Bearer x" });
+      expect(await tryMcp({ ...entry, headers: { A: "b" } }, { cwd: home }).catch((error: unknown) => error)).not.toBeInstanceOf(McpWantsSignIn);
+    } finally { await shut.stop(true); }
   });
   it("needs OMP", async () => { expect((await call(figma("install", "figd_abcdefgh"), { ...places(), find: async () => null })).body.error!.code).toBe("omp_missing"); });
   it("is run by a Bun or an npx of the person's where OMP is a script", async () => {

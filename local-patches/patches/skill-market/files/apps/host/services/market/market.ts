@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MarketAgent, MarketAgentId, MarketChange, MarketErrorCode, MarketItem, MarketResponse } from "../../../../packages/protocol/market.ts";
 import { claudeHome, codexHome, isFolder } from "./mcp-agents.ts";
-import { findRunner, KEY, McpConfigUnreadable, McpDidNotStart, mcpEntry, namedIn, ompHome, putMcp, recordFile, savedKey, stateIn, takeMcp, tryMcp, type McpHome, type McpOffer, type Run } from "./mcp.ts";
+import { byAddress, findRunner, KEY, McpConfigUnreadable, McpDidNotStart, mcpEntry, namedIn, ompHome, putMcp, recordFile, savedKey, stateIn, takeMcp, tryMcp, type Entry, type McpHome, type McpOffer, type Run } from "./mcp.ts";
+import { dropOmpLogin, giveOmpLogin, McpWantsSignIn, NotSignedIn, ompTakesLogins, SIGN_IN_MS, signIn } from "./sign-in.ts";
 import { installedSkills, installSkill, removeSkill, SkillTaken } from "./skills.ts";
 import { MAX_BYTES, readSkillArchive } from "./zip.ts";
 
@@ -26,6 +27,11 @@ export interface MarketPlaces {
   readonly find: (program: string) => Promise<string | null>;
   readonly run: Run;
   readonly start?: typeof tryMcp;
+  /** opens a page in this PC's browser */
+  readonly open: (url: string) => Promise<unknown>;
+  /** runs an agent's own sign-in command to its end; whether it signed in */
+  readonly login: (program: string, args: readonly string[], signal: AbortSignal) => Promise<boolean>;
+  readonly signIn?: typeof signIn;
 }
 
 /** by its archive, or by the repository OMP installs it from */
@@ -121,7 +127,7 @@ async function homesOf({ home, env, ompDir, find, run }: MarketPlaces, configHom
   return { record: recordFile(configHome), homes: [
     ...(ompDir === null ? [] : [ompHome(ompDir)]),
     ...(claude === null ? [] : [claudeHome(join(env["CLAUDE_CONFIG_DIR"] || home, ".claude.json"), claude, run)]),
-    ...(codex === null ? [] : [codexHome(codexDir)]),
+    ...(codex === null ? [] : [codexHome(codexDir, codex)]),
   ] };
 }
 
@@ -159,7 +165,40 @@ async function pickHome(places: MarketPlaces, agent: MarketAgentId): Promise<Mcp
   return { ...at, home };
 }
 
-async function installMcp(places: MarketPlaces, offer: McpOffer, agent: MarketAgentId, given: string | undefined): Promise<void> {
+let signing: AbortController | null = null;
+export const cancelSignIn = (): void => signing?.abort();
+
+/** Signs `home`'s agent in to the server at `url` and writes its entry; whatever was there is back where nobody allowed it. */
+async function putSignedIn(places: MarketPlaces, home: McpHome, record: string, id: string, entry: Entry, url: string, challenge: string): Promise<void> {
+  const asked = new AbortController(), signal = AbortSignal.any([asked.signal, AbortSignal.timeout(SIGN_IN_MS)]);
+  signing = asked;
+  try {
+    if (home.session === undefined) {
+      const omp = await places.find("omp");
+      if (omp === null) throw new MarketError("omp_missing");
+      if (!await ompTakesLogins(omp, places.run)) throw new MarketError("omp_old");
+      const login = await (places.signIn ?? signIn)(url, challenge, { open: places.open, signal });
+      await giveOmpLogin(omp, places.run, url, login);
+      await putMcp(home, record, id, entry);
+      return;
+    }
+    const before = home.read(id);
+    await putMcp(home, record, id, entry);
+    if (await places.login(home.session.program, home.session.login(id), signal)) return;
+    await (before === undefined ? takeMcp(home, record, id) : putMcp(home, record, id, before));
+    throw new NotSignedIn("nobody allowed it");
+  } finally { signing = null; }
+}
+
+async function removeMcp(places: MarketPlaces, { home, record }: { home: McpHome; record: string }, id: string): Promise<void> {
+  const url = namedIn(home, record).includes(id) ? byAddress(home.read(id)) : null, omp = url === null || home.session !== undefined ? null : await places.find("omp");
+  // what signing in left goes too, where the agent still knows the server; one that was never signed in to says so
+  if (url !== null && home.session !== undefined) await places.run(home.session.program, home.session.logout(id)).catch(() => undefined);
+  if (url !== null && omp !== null) await dropOmpLogin(omp, places.run, url).catch(() => undefined);
+  await takeMcp(home, record, id);
+}
+
+async function installMcp(places: MarketPlaces, offer: McpOffer, agent: MarketAgentId, given: string | undefined, maySignIn: boolean): Promise<void> {
   const { homes, record, home } = await pickHome(places, agent);
   if (agent === "omp" && (await places.find("omp")) === null) throw new MarketError("omp_missing");
   if (stateIn(home, record, offer) === "own") throw new MarketError("taken", offer.id);
@@ -168,7 +207,12 @@ async function installMcp(places: MarketPlaces, offer: McpOffer, agent: MarketAg
   const runner = offer.server.type === "npm" ? await findRunner(places.find, places.run) : null;
   if (offer.server.type === "npm" && runner === null) throw new MarketError("omp_missing");
   const entry = mcpEntry(offer, runner, key);
-  await (places.start ?? tryMcp)(entry, { cwd: places.home });
+  try { await (places.start ?? tryMcp)(entry, { cwd: places.home }); }
+  catch (error) {
+    if (!(error instanceof McpWantsSignIn) || offer.server.type !== "http") throw error;
+    if (!maySignIn) throw new MarketError("sign_in");
+    return putSignedIn(places, home, record, offer.id, entry, offer.server.url, error.challenge);
+  }
   await putMcp(home, record, offer.id, entry);
 }
 
@@ -176,12 +220,11 @@ async function apply(places: MarketPlaces, change: MarketChange): Promise<Market
   const catalog = await fetchCatalog(places);
   if (change.kind === "mcp") {
     if (change.action === "remove") {
-      const { home, record } = await pickHome(places, change.agent ?? "omp");
-      await takeMcp(home, record, change.id);
+      await removeMcp(places, await pickHome(places, change.agent ?? "omp"), change.id);
     } else {
       const offer = catalog.mcps.find(({ id }) => id === change.id);
       if (offer === undefined) throw new MarketError("gone");
-      await installMcp(places, offer, change.agent ?? "omp", change.key);
+      await installMcp(places, offer, change.agent ?? "omp", change.key, change.signIn === true);
     }
   } else if (change.action === "remove") removeSkill(places.skillFolders, backups(places), change.id);
   else {
@@ -203,6 +246,7 @@ async function apply(places: MarketPlaces, change: MarketChange): Promise<Market
 const worded = (error: unknown): MarketError => error instanceof MarketError ? error
   : error instanceof SkillTaken ? new MarketError("taken", error.message)
   : error instanceof McpConfigUnreadable ? new MarketError("agent_config", error.message)
+  : error instanceof NotSignedIn ? new MarketError("not_signed_in", error.message)
   : error instanceof McpDidNotStart ? new MarketError("no_start", error.message)
   : new MarketError("unwritable", error instanceof Error ? error.message : String(error));
 

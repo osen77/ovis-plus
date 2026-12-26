@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { ApiError } from "@ovis/sdk/host";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import { MARKET_PATH, type MarketChange, type MarketErrorCode, type MarketItem, type MarketResponse } from "../../../../packages/protocol/market.ts";
+import { MARKET_PATH, type MarketChange, type MarketErrorCode, type MarketItem, type MarketKind, type MarketResponse } from "../../../../packages/protocol/market.ts";
 import { host } from "./host.ts";
 import type { LaunchModes } from "./agentLaunchMode.ts";
 import { composerDrafts } from "./composerDraft.ts";
@@ -26,6 +26,30 @@ export function useMarketUpdates(): number {
   useEffect(() => { void fetchMarket().catch(() => undefined); }, []);
   return useSyncExternalStore(subscribe, () => updates, () => 0);
 }
+
+/** `sign_in`: the same change is asked again with `signIn`, and waits for the person to allow it in the PC's browser. */
+export const wantsSignIn = (error: unknown): boolean => error instanceof ApiError && error.code === "sign_in";
+
+export interface WantedItem { kind: MarketKind; id: string }
+let wanted: WantedItem | null = null;
+const wanting = new Set<() => void>();
+
+/** An ovis://market link (apps/desktop/src/openLink.ts) names what to show; the person still presses Install. */
+export function takeMarketLink(query: string): boolean {
+  const named = /^(mcp|skill):([A-Za-z0-9_-]{1,64})$/.exec(new URLSearchParams(query).get("market") ?? "");
+  if (named === null) return false;
+  wanted = { kind: named[1] as MarketKind, id: named[2]! };
+  for (const listener of [...wanting]) listener();
+  return true;
+}
+/** Tells of what is wanted, at once where a link came before. */
+export function onMarketWanted(listener: () => void): () => void {
+  wanting.add(listener);
+  if (wanted !== null) listener();
+  return () => { wanting.delete(listener); };
+}
+export const marketWanted = (): boolean => wanted !== null;
+export function takeWanted(): WantedItem | null { const item = wanted; wanted = null; return item; }
 
 let offered = false, asked = false;
 
@@ -89,7 +113,9 @@ export function marketProblem(error: unknown, t: Translate): string {
     case "omp_missing": return t("Install Oh My Pi first.");
     case "agent_config": return t("The MCP settings could not be read, so nothing was changed: {path}", { path: error.detail });
     case "key_needed": return t("Check the key and paste it again.");
+    case "not_signed_in": return t("It was not allowed, so nothing was installed.");
+    case "omp_old": return t("Update Oh My Pi first, then try again.");
     case "no_start": return t("It did not start, so nothing was installed. Check the network and try again.");
-    case "unwritable": case null: default: return error.detail;
+    case "sign_in": case "unwritable": case null: default: return error.detail;
   }
 }

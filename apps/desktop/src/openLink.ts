@@ -19,8 +19,14 @@ const VALUE_MAX = 256;
 export function openLinkQuery(value: string): string | null {
   let url: URL;
   try { url = new URL(value); } catch { return null; }
-  if (url.protocol !== `${LINK_SCHEME}:` || url.hostname.toLowerCase() !== "open" || url.username || url.password || url.port) return null;
+  const place = url.hostname.toLowerCase();
+  if (url.protocol !== `${LINK_SCHEME}:` || (place !== "open" && place !== "market") || url.username || url.password || url.port) return null;
   if (url.pathname !== "" && url.pathname !== "/") return null;
+  // [local patch: skill-market] an item of the skill market, which the page shows and installs only when told to
+  if (place === "market") {
+    const item = url.searchParams.get("item") ?? "";
+    return /^(mcp|skill):[A-Za-z0-9_-]{1,64}$/.test(item) ? `?${new URLSearchParams({ market: item }).toString()}` : null;
+  }
   const query = new URLSearchParams();
   for (const name of NAMES) {
     const named = url.searchParams.get(name)?.trim();

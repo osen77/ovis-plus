@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppLink } from "./deepLink.ts";
 import { keyboardTypingField } from "./keyboard.ts";
+import { onMarketWanted } from "./market.ts";
 import { requestSettingsPage } from "./paletteSettings.ts";
 import { onSettingsHistory, recordSettings, settingsEntry } from "./settingsHistory.ts";
 
@@ -24,6 +25,8 @@ export function useSettingsDialog(initialLink: AppLink | null) {
     setSettingsLinkSection(null);
     setSettingsPage(null);
   }, []);
+  // [local patch: skill-market] a link to an item there
+  useEffect(() => onMarketWanted(() => { setSettingsLinkPage("market"); setSettingsOpen(true); }), []);
   const settingsLinkPageRef = useRef(settingsLinkPage); settingsLinkPageRef.current = settingsLinkPage;
   const onSettingsPage = useCallback((page: string | null) => {
     setSettingsPage(page);

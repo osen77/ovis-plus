@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error no types (protohub.ts)
 import * as yaml from "js-yaml";
-import { authorizeUrl, builtFor, checkedUrl, entrances, fetchSetup, findOmp, mergeModels, mergeOurs, pkce, PROTOHUB_FILE, reaches, readApplied, readChoice, readGrant, readSetup, readUpdateToken, redeem, relayEnv, runSetup, settingsToWrite, syncOmp, versionAtLeast, wantsPhCli, writeChoice, writeUpdateToken, type Ran, type SetupHost, type SetupState } from "./protohub.ts";
+import { authorizeUrl, buildEnv, builtFor, checkedUrl, entrances, fetchSetup, findOmp, mergeModels, mergeOurs, pkce, PROTOHUB_FILE, reaches, readApplied, readChoice, readGrant, readSetup, readUpdateToken, redeem, runSetup, settingsToWrite, syncOmp, versionAtLeast, wantsPhCli, writeChoice, writeUpdateToken, type Ran, type SetupHost, type SetupState } from "./protohub.ts";
 
 const load = (yaml as { load(text: string): any }).load;
 let home = "";
@@ -68,10 +68,16 @@ it("hands the code to the second address only when the first gave no answer", as
 it("names the build's relay to the server, and leaves one the person chose", () => {
   writeFileSync(join(home, PROTOHUB_FILE), JSON.stringify({ relay: "wss://relay.example:18443", relayApp: "https://app.example:18443" }));
   const built = builtFor(home, {});
-  expect(relayEnv(built, {})).toEqual({ OVIS_RELAY_URL: "wss://relay.example:18443", OVIS_RELAY_APP_URL: "https://app.example:18443" });
-  expect(relayEnv(built, { OVIS_RELAY_URL: "wss://mine.example" })).toEqual({});
+  expect(buildEnv(built, {})).toEqual({ OVIS_RELAY_URL: "wss://relay.example:18443", OVIS_RELAY_APP_URL: "https://app.example:18443", OVIS_ACCOUNT_SERVICE_URL: "off" });
+  expect(buildEnv(built, { OVIS_RELAY_URL: "wss://mine.example" })).toEqual({});
   writeFileSync(join(home, PROTOHUB_FILE), JSON.stringify({ relay: "ws://relay.example", relayApp: "https://app.example/path" }));
-  expect(relayEnv(builtFor(home, {}), {})).toEqual({});
+  expect(buildEnv(builtFor(home, {}), {})).toEqual({});
+});
+
+it("keeps usage counts off by default in a build for a ProtoHub alone", () => {
+  writeFileSync(join(home, PROTOHUB_FILE), JSON.stringify({ url: "https://hub.example" }));
+  expect(buildEnv(builtFor(home, {}), {})).toEqual({ OVIS_TELEMETRY_DEFAULT: "0" });
+  expect(buildEnv(builtFor(home, {}), { OVIS_TELEMETRY_DEFAULT: "1" })).toEqual({});
 });
 
 it("asks with a challenge that only its verifier answers", () => {

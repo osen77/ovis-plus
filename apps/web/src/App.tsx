@@ -20,6 +20,7 @@ import { paneTabPanelLabel } from "./lib/paneRegion.ts";
 import { AccessGate } from "./components/AccessGate.tsx";
 import { SetupGuideResume } from "./components/SetupGuideResume.tsx";
 import { useOtherDevice, useSetupGuide } from "./lib/useSetupGuide.ts";
+import { openSetUpAgent } from "./lib/openSetUpAgent.ts";
 import { armHints, browserStorage, setupRowState } from "./lib/firstHints.ts";
 import { alertsFailed, alertsHere, alertsSurfaces } from "./lib/setupGuideFlow.ts";
 import { pushSupported, registeredPushEndpoint } from "./lib/push.ts";
@@ -319,6 +320,18 @@ export function App() {
     pairingGate: security.state === "loading" || security.state === "error" || auth === null ? undefined : security.state === "known" ? security.summary.pairing_gate : null,
     watching: auth?.role === "watch",
     showUsage: settings.showUsage,
+    openSetUp: () => {
+      const at = picks.current;
+      // someone new gets the chat, not the terminal; Settings → Chat changes it back
+      if (settings.defaultView === "auto") updateSettings({ defaultView: "chat" });
+      return openSetUpAgent(settings, (paneId, agentStarted) => {
+        if (agentStarted) { actions.agentStarted("local", paneId); try { armHints(window.localStorage); } catch { /* no hints */ } }
+        // by name: the pane is first seen without its agent, and would stay a terminal
+        if (agentStarted) pickView("local", paneId, "chat", null);
+        if (picks.current === at) selectTarget("local", paneId);
+        void load();
+      });
+    },
   });
   const guideShown = setupGuide.guide !== null && !setupGuide.paused;
   const rowFacts = setupGuide.guide === null && auth?.role !== "watch" && localSnapshot !== null;

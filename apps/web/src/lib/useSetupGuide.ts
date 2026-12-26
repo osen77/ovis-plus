@@ -16,9 +16,11 @@ export interface SetupGuideFacts {
   workspaces: number | null;
   pairingGate: "open" | "closed" | "unavailable" | null | undefined;
   watching: boolean;
+  /** [local patch: protohub-connect] opens what the desktop app just set up; false leaves it to the guide */
+  openSetUp?: (() => Promise<boolean>) | undefined;
 }
 
-export function useSetupGuide({ enabled, workspaces, pairingGate, watching, showUsage = false }: SetupGuideFacts) {
+export function useSetupGuide({ enabled, workspaces, pairingGate, watching, showUsage = false, openSetUp }: SetupGuideFacts) {
   const usageWas = useRef(showUsage);
   useEffect(() => {
     try {
@@ -56,8 +58,15 @@ export function useSetupGuide({ enabled, workspaces, pairingGate, watching, show
     if (decided.current || !enabled || pairingGate === undefined) return;
     if (workspaces === null || sharedRevision === null) return;
     decided.current = true;
-    setSettled(true);
-    if (autoOpen({ workspaces, savedSettings, sharedRevision, pairingGate, watching })) { openedHere.current = true; setGuide(FIRST_RUN); }
+    if (!autoOpen({ workspaces, savedSettings, sharedRevision, pairingGate, watching })) { setSettled(true); return; }
+    const show = (): void => { setSettled(true); openedHere.current = true; setGuide(FIRST_RUN); };
+    if (openSetUp === undefined) { show(); return; }
+    void openSetUp().then((opened) => {
+      if (!opened) { show(); return; }
+      const store = storage();
+      if (store !== null) { saveGuide(store, null); setupRowOn(store); }
+      setSettled(true);
+    });
   }, [enabled, workspaces, sharedRevision, pairingGate, watching, savedSettings]);
 
   useEffect(() => {

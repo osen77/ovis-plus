@@ -33,7 +33,7 @@ edit("apps/desktop/src/preload.ts",
 edit("apps/desktop/src/main.ts",
     ('import { homedir, userInfo } from "node:os";\n',
      'import { homedir, userInfo } from "node:os";\n'
-     'import { authorizeUrl, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
+     'import { authorizeUrl, buildEnv, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
     ('const connectPageUrl = pathToFileURL(connectPage).href;\n',
      'const connectPageUrl = pathToFileURL(connectPage).href;\n'
      '// [local patch: protohub-connect] the first start signs in to the ProtoHub this build names and sets OMP up (protohub.ts)\n'
@@ -42,7 +42,7 @@ edit("apps/desktop/src/main.ts",
      'const built = builtFor(resources, process.env);\n'
      'const protohub = built.url;\n'
      '// read by the server (apps/host/relay/service.ts) and by relayPages.ts, which lets the window reach that relay\n'
-     'Object.assign(process.env, relayEnv(built, process.env));\n'
+     'Object.assign(process.env, buildEnv(built, process.env));\n'
      'const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");\n'
      'const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");\n'
      'const appliedPath = join(app.getPath("userData"), "protohub-applied.json");\n'
@@ -78,6 +78,8 @@ function closeSetup(choice: SetupChoice): void {
   setupGrant = null;
   // skipping a later sign-in leaves the first one's answer
   if (choice === "connected" || readChoice(setupChoicePath) === null) writeChoice(setupChoicePath, choice);
+  // the first session opens in it (apps/web/src/lib/openSetUpAgent.ts)
+  if (choice === "connected") try { mkdirSync(join(homedir(), "Ovis"), { recursive: true }); } catch (error) { console.error(`Making ~/Ovis failed: ${message(error)}`); }
   if (server) void window?.loadURL(server.url).catch((error: unknown) => console.error(`Opening ${server?.url} failed: ${message(error)}`));
   else void window?.loadFile(connectPage);
 }
@@ -204,6 +206,50 @@ edit("apps/web/src/components/SetupGuide.tsx",
      '    void setUp?.().then((agent) => { if (agent !== null) setPicked((now) => now ?? agent); });\n'
      '  }, []);\n'
      '  const chosen = installed.find((agent) => agent.id === picked) ?? preferredAgent(', 1))
+
+# signed in, a session of OMP opens in place of the guide, which is left for a start that fails; the sidebar's Setup row stays
+edit("apps/web/src/lib/useSetupGuide.ts",
+    ("  watching: boolean;\n}\n", "  watching: boolean;\n  /** [local patch: protohub-connect] opens what the desktop app just set up; false leaves it to the guide */\n  openSetUp?: (() => Promise<boolean>) | undefined;\n}\n", 1),
+    ("watching, showUsage = false }: SetupGuideFacts", "watching, showUsage = false, openSetUp }: SetupGuideFacts", 1),
+    ("    setSettled(true);\n    if (autoOpen({ workspaces, savedSettings, sharedRevision, pairingGate, watching })) { openedHere.current = true; setGuide(FIRST_RUN); }\n",
+     "    if (!autoOpen({ workspaces, savedSettings, sharedRevision, pairingGate, watching })) { setSettled(true); return; }\n"
+     "    const show = (): void => { setSettled(true); openedHere.current = true; setGuide(FIRST_RUN); };\n"
+     "    if (openSetUp === undefined) { show(); return; }\n"
+     "    void openSetUp().then((opened) => {\n"
+     "      if (!opened) { show(); return; }\n"
+     "      const store = storage();\n"
+     "      if (store !== null) { saveGuide(store, null); setupRowOn(store); }\n"
+     "      setSettled(true);\n"
+     "    });\n", 1))
+edit("apps/web/src/App.tsx",
+    ('import { useOtherDevice, useSetupGuide } from "./lib/useSetupGuide.ts";\n', 'import { useOtherDevice, useSetupGuide } from "./lib/useSetupGuide.ts";\nimport { openSetUpAgent } from "./lib/openSetUpAgent.ts";\n', 1),
+    ("    showUsage: settings.showUsage,\n  });\n",
+     "    showUsage: settings.showUsage,\n"
+     "    openSetUp: () => {\n"
+     "      const at = picks.current;\n"
+     "      // someone new gets the chat, not the terminal; Settings → Chat changes it back\n"
+     '      if (settings.defaultView === "auto") updateSettings({ defaultView: "chat" });\n'
+     "      return openSetUpAgent(settings, (paneId, agentStarted) => {\n"
+     '        if (agentStarted) { actions.agentStarted("local", paneId); try { armHints(window.localStorage); } catch { /* no hints */ } }\n'
+     '        // by name: the pane is first seen without its agent, and would stay a terminal\n'
+     '        if (agentStarted) pickView("local", paneId, "chat", null);\n'
+     '        if (picks.current === at) selectTarget("local", paneId);\n'
+     "        void load();\n"
+     "      });\n"
+     "    },\n  });\n", 1))
+
+# a build for a ProtoHub counts nothing for Ovis's makers until it is turned on in Settings. An off leaves its mark for good
+# and an on is only possible after one, so no mark means nobody chose: applied once, also to an install from before this
+edit("apps/host/services/telemetry.ts",
+    ("    this.starting = false;\n  }\n",
+     '    this.starting = false;\n'
+     '    // [local patch: protohub-connect] off is this build\'s default (apps/desktop/src/protohub.ts buildEnv)\n'
+     '    if (options.env["OVIS_TELEMETRY_DEFAULT"] === "0" && offMark(this.offFile) === null) {\n'
+     '      try { this.change({ enabled: false }); } catch (error) {\n'
+     '        this.writable = false;\n'
+     '        console.error(`telemetry: the default off could not be written, so nothing will be sent (${message(error)})`);\n'
+     '      }\n'
+     '    }\n  }\n', 1))
 
 # omp and ph-cli go on the PATH the way the `ovis` command does
 edit("apps/desktop/src/terminalCommand.ts",

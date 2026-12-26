@@ -47,10 +47,15 @@ export function builtFor(resources: string, env: Record<string, string | undefin
   return { url, fallback: url === null || fallback === url ? null : fallback, relay: originOf(named("relay"), "wss:"), relayApp: originOf(named("relayApp"), "https:") };
 }
 
-/** the relay's address for the server, in the names it already reads; one the person set stays */
-export function relayEnv({ relay, relayApp }: BuildFor, env: Record<string, string | undefined>): Record<string, string> {
-  if (relay === null || env["OVIS_RELAY_URL"]) return {};
-  return { OVIS_RELAY_URL: relay, ...(relayApp !== null && !env["OVIS_RELAY_APP_URL"] ? { OVIS_RELAY_APP_URL: relayApp } : {}) };
+/**
+ * what the server reads from its environment: the relay's address, with no sign-in to Ovis's own accounts beside it (a
+ * phone pairs by QR code), and usage counts off until Settings turns them on. A name the person set stays
+ */
+export function buildEnv({ url, relay, relayApp }: BuildFor, env: Record<string, string | undefined>): Record<string, string> {
+  return {
+    ...(relay === null || env["OVIS_RELAY_URL"] ? {} : { OVIS_RELAY_URL: relay, ...(relayApp !== null && !env["OVIS_RELAY_APP_URL"] ? { OVIS_RELAY_APP_URL: relayApp } : {}), ...(env["OVIS_ACCOUNT_SERVICE_URL"] ? {} : { OVIS_ACCOUNT_SERVICE_URL: "off" }) }),
+    ...(url === null || env["OVIS_TELEMETRY_DEFAULT"] ? {} : { OVIS_TELEMETRY_DEFAULT: "0" }),
+  };
 }
 
 export function originOf(value: string | null | undefined, protocol: "wss:" | "https:"): string | null {

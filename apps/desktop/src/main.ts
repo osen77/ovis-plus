@@ -24,7 +24,7 @@ import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink
 import { openOutside, opensOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { homedir, userInfo } from "node:os";
-import { authorizeUrl, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
+import { authorizeUrl, buildEnv, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
 import { commandState, installCommand, READ_TERMINAL_PATH, readMacShellPath, SHELL_PATH_SCRIPT, shellPath, writeLauncher, type CommandHost } from "./terminalCommand.ts";
 import { readStagingProfile } from "./stagingProfile.ts";
 import { APP_SESSION, APP_SESSION_FILE, SHARED_SESSION } from "../../../packages/hc/app-session.ts";
@@ -104,7 +104,7 @@ const setupPageUrl = pathToFileURL(setupPage).href;
 const built = builtFor(resources, process.env);
 const protohub = built.url;
 // read by the server (apps/host/relay/service.ts) and by relayPages.ts, which lets the window reach that relay
-Object.assign(process.env, relayEnv(built, process.env));
+Object.assign(process.env, buildEnv(built, process.env));
 const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");
 const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");
 const appliedPath = join(app.getPath("userData"), "protohub-applied.json");
@@ -352,6 +352,8 @@ function closeSetup(choice: SetupChoice): void {
   setupGrant = null;
   // skipping a later sign-in leaves the first one's answer
   if (choice === "connected" || readChoice(setupChoicePath) === null) writeChoice(setupChoicePath, choice);
+  // the first session opens in it (apps/web/src/lib/openSetUpAgent.ts)
+  if (choice === "connected") try { mkdirSync(join(homedir(), "Ovis"), { recursive: true }); } catch (error) { console.error(`Making ~/Ovis failed: ${message(error)}`); }
   if (server) void window?.loadURL(server.url).catch((error: unknown) => console.error(`Opening ${server?.url} failed: ${message(error)}`));
   else void window?.loadFile(connectPage);
 }

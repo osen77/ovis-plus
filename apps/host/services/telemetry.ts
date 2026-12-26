@@ -122,6 +122,13 @@ export class Telemetry {
       this.locked(purge, purge);
     }
     this.starting = false;
+    // [local patch: protohub-connect] off is this build's default (apps/desktop/src/protohub.ts buildEnv)
+    if (options.env["OVIS_TELEMETRY_DEFAULT"] === "0" && offMark(this.offFile) === null) {
+      try { this.change({ enabled: false }); } catch (error) {
+        this.writable = false;
+        console.error(`telemetry: the default off could not be written, so nothing will be sent (${message(error)})`);
+      }
+    }
   }
 
   /** An unverified folder stops startup. Losing it later disables telemetry, including scheduled sends. */

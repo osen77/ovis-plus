@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error no types (protohub.ts)
 import * as yaml from "js-yaml";
-import { authorizeUrl, buildEnv, builtFor, checkedUrl, entrances, fetchSetup, findOmp, mergeModels, mergeOurs, pkce, PROTOHUB_FILE, reaches, readApplied, readChoice, readGrant, readSetup, readUpdateToken, redeem, runSetup, settingsToWrite, syncOmp, versionAtLeast, wantsPhCli, writeChoice, writeUpdateToken, type Ran, type SetupHost, type SetupState } from "./protohub.ts";
+import { authorizeUrl, buildEnv, marketEnv, builtFor, checkedUrl, entrances, fetchSetup, findOmp, mergeModels, mergeOurs, pkce, PROTOHUB_FILE, reaches, readApplied, readChoice, readGrant, readSetup, readUpdateToken, redeem, runSetup, settingsToWrite, syncOmp, versionAtLeast, wantsPhCli, writeChoice, writeUpdateToken, type Ran, type SetupHost, type SetupState } from "./protohub.ts";
 
 const load = (yaml as { load(text: string): any }).load;
 let home = "";
@@ -371,4 +371,11 @@ it("leaves a ph-cli that is signed in here, or that belongs to another ProtoHub"
   expect(await wants()).toBe(false);
   expect(await wants({ phCliSignsIn: false })).toBe(true);
   expect(await wantsPhCli({ ...host().it, platform: "win32" }, "https://hub.example")).toBe(false);
+});
+
+test("the server is told where the skill market is, only in a build for a ProtoHub", () => {
+  const none = { url: null, fallback: null, relay: null, relayApp: null };
+  expect(marketEnv(none, "/t")).toEqual({});
+  expect(marketEnv({ ...none, url: "https://ph" }, "/t")).toEqual({ OVIS_MARKET_URL: "https://ph", OVIS_MARKET_TOKEN_FILE: "/t" });
+  expect(marketEnv({ ...none, url: "https://ph", fallback: "https://ph2" }, "/t")).toMatchObject({ OVIS_MARKET_FALLBACK_URL: "https://ph2" });
 });

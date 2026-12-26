@@ -36,6 +36,23 @@ import { APP_NAMES_KO } from "./i18n/app-names.ts";
  * braces keep their English names.
  */
 const BASE: Record<string, string> = {
+  // [local patch: skill-market] components/SettingsMarketPage.tsx, lib/market.ts
+  "Skill market": "스킬 마켓",
+  "Update it": "업데이트",
+  "Market skills": "스킬",
+  "Nothing here yet.": "아직 아무것도 없습니다.",
+  "Installed. New chats can use it.": "설치했습니다. 새 채팅에서 쓸 수 있습니다.",
+  "Connect {name}": "{name} 연결",
+  "Get one from {name}": "{name}에서 발급",
+  "Couldn't reach the skill market. Try again.": "스킬 마켓에 연결할 수 없습니다. 다시 시도하세요.",
+  "Sign in to ProtoHub again to use the skill market.": "스킬 마켓을 쓰려면 ProtoHub에 다시 로그인하세요.",
+  "The skill market no longer has this one.": "스킬 마켓에 이 항목이 더는 없습니다.",
+  "The download did not pass its check, so nothing was installed.": "다운로드가 검사를 통과하지 못해 설치하지 않았습니다.",
+  "One with the same name is already here, so nothing was changed: {path}": "같은 이름이 이미 있어 바꾸지 않았습니다: {path}",
+  "Install Oh My Pi first.": "먼저 Oh My Pi를 설치하세요.",
+  "OMP's MCP settings could not be read, so nothing was changed: {path}": "OMP의 MCP 설정을 읽을 수 없어 바꾸지 않았습니다: {path}",
+  "Check the key and paste it again.": "키를 확인하고 다시 붙여 넣으세요.",
+  "It did not start, so nothing was installed. Check the network and try again.": "시작되지 않아 설치하지 않았습니다. 네트워크를 확인하고 다시 시도하세요.",
   "Open in a new tab": "새 탭에서 열기",
   "Device {number}": "기기 {number}",
   "Last used {date}": "마지막 사용 {date}",

@@ -40,6 +40,23 @@ import { APP_NAMES_ZH } from "./i18n/app-names.ts";
  * Placeholders in braces keep their English names.
  */
 const BASE: Record<string, string> = {
+  // [local patch: skill-market] components/SettingsMarketPage.tsx, lib/market.ts
+  "Skill market": "技能市场",
+  "Update it": "更新",
+  "Market skills": "技能",
+  "Nothing here yet.": "这里还没有内容。",
+  "Installed. New chats can use it.": "装好了，新开的对话就能用。",
+  "Connect {name}": "连接 {name}",
+  "Get one from {name}": "去 {name} 生成",
+  "Couldn't reach the skill market. Try again.": "暂时连不上技能市场，请重试。",
+  "Sign in to ProtoHub again to use the skill market.": "要重新登录 ProtoHub 才能使用技能市场。",
+  "The skill market no longer has this one.": "技能市场里已经没有这一项了。",
+  "The download did not pass its check, so nothing was installed.": "下载的内容没通过检查，没有安装。",
+  "One with the same name is already here, so nothing was changed: {path}": "已经有同名的了，没有动它：{path}",
+  "Install Oh My Pi first.": "请先安装 Oh My Pi。",
+  "OMP's MCP settings could not be read, so nothing was changed: {path}": "读不懂 OMP 的 MCP 配置，没有动它：{path}",
+  "Check the key and paste it again.": "请检查后重新粘贴。",
+  "It did not start, so nothing was installed. Check the network and try again.": "没能启动，所以没有安装。请检查网络后重试。",
   "Open in a new tab": "在新标签页中打开",
   "Device {number}": "设备 {number}",
   "Last used {date}": "上次使用 {date}",

@@ -38,6 +38,23 @@ import { APP_NAMES_JA } from "./i18n/app-names.ts";
  * in English. Placeholders in braces keep their English names.
  */
 const BASE: Record<string, string> = {
+  // [local patch: skill-market] components/SettingsMarketPage.tsx, lib/market.ts
+  "Skill market": "スキルマーケット",
+  "Update it": "更新",
+  "Market skills": "スキル",
+  "Nothing here yet.": "まだ何もありません。",
+  "Installed. New chats can use it.": "インストールしました。新しいチャットで使えます。",
+  "Connect {name}": "{name} に接続",
+  "Get one from {name}": "{name} で発行",
+  "Couldn't reach the skill market. Try again.": "スキルマーケットに接続できません。もう一度お試しください。",
+  "Sign in to ProtoHub again to use the skill market.": "スキルマーケットを使うには ProtoHub にもう一度サインインしてください。",
+  "The skill market no longer has this one.": "スキルマーケットにこの項目はもうありません。",
+  "The download did not pass its check, so nothing was installed.": "ダウンロードが検査に通らなかったため、インストールしていません。",
+  "One with the same name is already here, so nothing was changed: {path}": "同じ名前のものがすでにあるため、変更していません: {path}",
+  "Install Oh My Pi first.": "先に Oh My Pi をインストールしてください。",
+  "OMP's MCP settings could not be read, so nothing was changed: {path}": "OMP の MCP 設定を読めないため、変更していません: {path}",
+  "Check the key and paste it again.": "キーを確認して、もう一度貼り付けてください。",
+  "It did not start, so nothing was installed. Check the network and try again.": "起動しなかったため、インストールしていません。ネットワークを確認して、もう一度お試しください。",
   "Open in a new tab": "新しいタブで開く",
   "Device {number}": "デバイス {number}",
   "Last used {date}": "最終使用日 {date}",

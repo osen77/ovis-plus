@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { Bell, Bot, Cpu, FlaskConical, Gauge, GitPullRequest, Info, Keyboard, Layers, MessageSquare, Palette, Server, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bell, Blocks, Bot, Cpu, FlaskConical, Gauge, GitPullRequest, Info, Keyboard, Layers, MessageSquare, Palette, Server, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
 
 import type { SettingsPageId } from "./paletteSettings.ts";
 import { useTouchPhone } from "../components/SettingsControls.tsx";
+import { useMarketOffered } from "./market.ts";
 
 export type SettingsPage = SettingsPageId;
 
@@ -16,6 +17,7 @@ export const SETTINGS_PAGES: readonly { id: SettingsPage; icon: LucideIcon; grou
   { id: "alerts", icon: Bell, group: "general" },
   { id: "shortcuts", icon: Keyboard, group: "general" },
   { id: "agents", icon: Bot, group: "agents" },
+  { id: "market", icon: Blocks, group: "agents" },
   { id: "permissions", icon: ShieldCheck, group: "agents" },
   { id: "models", icon: Cpu, group: "agents" },
   { id: "usage", icon: Gauge, group: "agents" },
@@ -26,8 +28,9 @@ export const SETTINGS_PAGES: readonly { id: SettingsPage; icon: LucideIcon; grou
   { id: "about", icon: Info, group: "more" },
 ];
 
-/** The pages this device lists: no Shortcuts on a phone. */
+/** The pages this device lists: no Shortcuts on a phone, a Skill market only where there is one. */
 export function useSettingsPages(): readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[] {
   const phone = useTouchPhone();
-  return useMemo(() => SETTINGS_PAGES.filter(({ id }) => id !== "shortcuts" || !phone), [phone]);
+  const market = useMarketOffered();
+  return useMemo(() => SETTINGS_PAGES.filter(({ id }) => (id !== "shortcuts" || !phone) && (id !== "market" || market)), [phone, market]);
 }

@@ -58,6 +58,11 @@ export function buildEnv({ url, relay, relayApp }: BuildFor, env: Record<string,
   };
 }
 
+/** where the server asks for the skill market (local patch skill-market): this ProtoHub, shown the sign-in kept in `tokenFile` */
+export function marketEnv({ url, fallback }: BuildFor, tokenFile: string): Record<string, string> {
+  return url === null ? {} : { OVIS_MARKET_URL: url, ...(fallback === null ? {} : { OVIS_MARKET_FALLBACK_URL: fallback }), OVIS_MARKET_TOKEN_FILE: tokenFile };
+}
+
 export function originOf(value: string | null | undefined, protocol: "wss:" | "https:"): string | null {
   try {
     const url = new URL(value ?? "");
@@ -106,8 +111,8 @@ export function writeChoice(path: string, choice: Choice): void {
 }
 
 /**
- * What a signed-in app shows the ProtoHub to read its update files (UPDATES_PATH) and the person's model config, which
- * holds no key (SETUP_PATH): it opens those and nothing else.
+ * What a signed-in app shows the ProtoHub to read its update files (UPDATES_PATH), the person's model config, which holds
+ * no key (SETUP_PATH), and the skill market: it opens those and nothing else.
  * Kept apart from the choice, so an install that failed after the sign-in still leaves an app that updates.
  */
 export const UPDATES_PATH = "/api/connect/ovis/updates";

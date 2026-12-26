@@ -33,7 +33,7 @@ edit("apps/desktop/src/preload.ts",
 edit("apps/desktop/src/main.ts",
     ('import { homedir, userInfo } from "node:os";\n',
      'import { homedir, userInfo } from "node:os";\n'
-     'import { authorizeUrl, buildEnv, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
+     'import { authorizeUrl, buildEnv, builtFor, entrances, fetchSetup, findOmp, marketEnv, pkce, reaches, readChoice, readUpdateToken, redeem, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
     ('const connectPageUrl = pathToFileURL(connectPage).href;\n',
      'const connectPageUrl = pathToFileURL(connectPage).href;\n'
      '// [local patch: protohub-connect] the first start signs in to the ProtoHub this build names and sets OMP up (protohub.ts)\n'
@@ -45,6 +45,7 @@ edit("apps/desktop/src/main.ts",
      'Object.assign(process.env, buildEnv(built, process.env));\n'
      'const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");\n'
      'const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");\n'
+     'Object.assign(process.env, marketEnv(built, updateTokenPath));\n'
      'const appliedPath = join(app.getPath("userData"), "protohub-applied.json");\n'
      'let setupOpen = protohub !== null && readChoice(setupChoicePath) === null;\n'
      'let setupState: SetupState = START;\n'

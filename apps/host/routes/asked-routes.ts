@@ -5,6 +5,10 @@ import { handleAgentsRequest } from "./agents-routes.ts";
 import { handleAgentCatalogRequest } from "./agent-catalog-routes.ts";
 import { handleIntegrationsRequest } from "./integrations-routes.ts";
 import { handleAgentSkillsRequest } from "./agent-skills-routes.ts";
+import { handleMarketRequest } from "./market-routes.ts";
+import { roots as skillFolders } from "../services/agent-skills.ts";
+import { ompConfigDir } from "../agents/omp/omp.ts";
+import { captureAgentCommand } from "../panes/agent-catalog-detect.ts";
 import { appBuild } from "../services/updates/app-revision.ts";
 import { homedir } from "node:os";
 import { handleFileRequest } from "./file-routes.ts";
@@ -64,6 +68,18 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
     ...options.agentSkillsUser ?? { home: homedir(), env: process.env }, version: appBuild.version(),
   }));
   if (agentSkillsResponse) return agentSkillsResponse;
+
+  // [local patch: skill-market] Settings › Skill market
+  const marketResponse = await handleMarketRequest(request, url, () => {
+    const user = options.agentSkillsUser ?? { home: homedir(), env: process.env };
+    return {
+      ...user, skillFolders: skillFolders(user).map(({ dir }) => dir),
+      ompDir: ompConfigDir([], Object.entries(user.env).map(([name, value]) => `${name}=${value ?? ""}`), user.home),
+      find: (program) => agentDetector.executable(program, [], catalogPlatform(process.platform)),
+      version: async (program, env) => (await captureAgentCommand(program, ["--version"], { timeoutMs: 15_000, stdoutBytes: 4_096, env })).stdout,
+    };
+  }, (seconds) => ctx.timeout(request, seconds));
+  if (marketResponse) return marketResponse;
 
   const fileScope = serverFileScope(options);
 

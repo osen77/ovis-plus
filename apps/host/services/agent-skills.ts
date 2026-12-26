@@ -41,7 +41,7 @@ export interface AgentSkillPlaces {
 interface Root { place: AgentSkillPlace; dir: string; base: string }
 
 /** Where the skills go, each with the folder no link may lead it out of; Claude Code's only where its folder exists. */
-function roots({ home, env }: AgentSkillPlaces): readonly Root[] {
+export function roots({ home, env }: Pick<AgentSkillPlaces, "home" | "env">): readonly Root[] {
   const claude = env["CLAUDE_CONFIG_DIR"] || join(home, ".claude");
   const agy = join(home, ".gemini", "config");
   const hasAgy = lstatSync(join(home, ".gemini"), { throwIfNoEntry: false })?.isDirectory()

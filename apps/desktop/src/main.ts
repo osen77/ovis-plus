@@ -24,7 +24,7 @@ import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink
 import { openOutside, opensOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { homedir, userInfo } from "node:os";
-import { authorizeUrl, buildEnv, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
+import { authorizeUrl, buildEnv, builtFor, entrances, fetchSetup, findOmp, marketEnv, pkce, reaches, readChoice, readUpdateToken, redeem, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
 import { commandState, installCommand, READ_TERMINAL_PATH, readMacShellPath, SHELL_PATH_SCRIPT, shellPath, writeLauncher, type CommandHost } from "./terminalCommand.ts";
 import { readStagingProfile } from "./stagingProfile.ts";
 import { APP_SESSION, APP_SESSION_FILE, SHARED_SESSION } from "../../../packages/hc/app-session.ts";
@@ -107,6 +107,7 @@ const protohub = built.url;
 Object.assign(process.env, buildEnv(built, process.env));
 const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");
 const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");
+Object.assign(process.env, marketEnv(built, updateTokenPath));
 const appliedPath = join(app.getPath("userData"), "protohub-applied.json");
 let setupOpen = protohub !== null && readChoice(setupChoicePath) === null;
 let setupState: SetupState = START;

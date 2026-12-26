@@ -111,8 +111,8 @@ async function stageAll(): Promise<void> {
   for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) cpSync(join(repo, file), join(stage, file));
   writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION }));
   // [local patch: protohub-connect] what the first start signs in to and phones come in through: named by the build, never by the source
-  const named = { url: checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? ""), relay: originOf(process.env["OVIS_BUILD_RELAY_URL"]?.trim(), "wss:"), relayApp: originOf(process.env["OVIS_BUILD_RELAY_APP_URL"]?.trim(), "https:") };
-  for (const [name, value] of [["OVIS_PROTOHUB_URL", named.url], ["OVIS_BUILD_RELAY_URL", named.relay], ["OVIS_BUILD_RELAY_APP_URL", named.relayApp]] as const) if (process.env[name]?.trim() && value === null) throw new Error(`${name} is not an address this build can use`);
+  const named = { url: checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? ""), fallback: checkedUrl(process.env["OVIS_PROTOHUB_FALLBACK_URL"]?.trim() ?? ""), relay: originOf(process.env["OVIS_BUILD_RELAY_URL"]?.trim(), "wss:"), relayApp: originOf(process.env["OVIS_BUILD_RELAY_APP_URL"]?.trim(), "https:") };
+  for (const [name, value] of [["OVIS_PROTOHUB_URL", named.url], ["OVIS_PROTOHUB_FALLBACK_URL", named.fallback], ["OVIS_BUILD_RELAY_URL", named.relay], ["OVIS_BUILD_RELAY_APP_URL", named.relayApp]] as const) if (process.env[name]?.trim() && value === null) throw new Error(`${name} is not an address this build can use`);
   if (named.url !== null || named.relay !== null) {
     writeFileSync(join(stage, PROTOHUB_FILE), JSON.stringify(named));
     cpSync(join(here, "omp"), join(stage, "omp"), { recursive: true });

@@ -33,7 +33,7 @@ edit("apps/desktop/src/preload.ts",
 edit("apps/desktop/src/main.ts",
     ('import { homedir, userInfo } from "node:os";\n',
      'import { homedir, userInfo } from "node:os";\n'
-     'import { authorizeUrl, builtFor, pkce, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
+     'import { authorizeUrl, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";\n', 1),
     ('const connectPageUrl = pathToFileURL(connectPage).href;\n',
      'const connectPageUrl = pathToFileURL(connectPage).href;\n'
      '// [local patch: protohub-connect] the first start signs in to the ProtoHub this build names and sets OMP up (protohub.ts)\n'
@@ -45,6 +45,7 @@ edit("apps/desktop/src/main.ts",
      'Object.assign(process.env, relayEnv(built, process.env));\n'
      'const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");\n'
      'const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");\n'
+     'const appliedPath = join(app.getPath("userData"), "protohub-applied.json");\n'
      'let setupOpen = protohub !== null && readChoice(setupChoicePath) === null;\n'
      'let setupState: SetupState = START;\n'
      'let setupGrant: Grant | null = null;\n'
@@ -81,16 +82,16 @@ function closeSetup(choice: SetupChoice): void {
   else void window?.loadFile(connectPage);
 }
 
-async function protohubSignIn(base: string): Promise<Grant> {
+async function protohubSignIn(bases: [string, ...string[]]): Promise<Grant> {
   const page = '<!doctype html><meta charset="utf-8"><title>Ovis</title><p style="font:16px system-ui;margin:3em;text-align:center">已登录，回到 Ovis 继续。</p>';
   const waiting = await startLoopbackSignIn(undefined, page);
   const secrets = pkce();
   waiting.expect(secrets.state);
-  openOutside(authorizeUrl(base, waiting.redirectUri, secrets));
+  openOutside(authorizeUrl(bases[0], waiting.redirectUri, secrets));
   const code = new URLSearchParams(await waiting.returned).get("code");
   if (code === null) throw new Error("没有授权。");
   showWindow();
-  return redeem(base, code, waiting.redirectUri, secrets.verifier, await wantsPhCli(setupHost, base));
+  return redeem(bases, code, waiting.redirectUri, secrets.verifier, await wantsPhCli(setupHost, protohub!, built.fallback));
 }
 
 const setupHost: SetupHost = {
@@ -101,6 +102,8 @@ const setupHost: SetupHost = {
   isFile,
   installers: join(resources, "omp"),
   localAppData: process.env["LOCALAPPDATA"] ?? null,
+  reaches,
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   run: (program, args, timeoutMs, input) => new Promise((resolve) => {
     const child = execFile(program, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024, cwd: homedir() }, (error, stdout, stderr) => {
       resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : null, out: `${stdout}${stderr}` });
@@ -110,6 +113,19 @@ const setupHost: SetupHost = {
     child.stdin?.end(input ?? "");
   }),
 };
+
+/** the person's models and their limits, kept as the ProtoHub has them now; hourly, and silent (protohub.ts syncOmp) */
+async function syncModels(): Promise<void> {
+  const token = readUpdateToken(updateTokenPath);
+  if (protohub === null || token === null || setupOpen || quitting || readChoice(setupChoicePath) !== "connected") return;
+  try {
+    const setup = await fetchSetup(await entrances(protohub, built.fallback, reaches), token);
+    const omp = await findOmp(setupHost);
+    // a sign-in begun meanwhile writes its own
+    if (omp === null || setupOpen || quitting) return;
+    if (await syncOmp(setupHost, omp, setup, appliedPath)) updateLog("The models and settings from ProtoHub changed: OMP has them now.");
+  } catch (error) { updateLog(`Reading the models from ProtoHub failed: ${message(error)}`); }
+}
 
 function startSetup(): void {
   const base = protohub;
@@ -121,7 +137,9 @@ function startSetup(): void {
   void runSetup({
     host: setupHost,
     base,
-    signIn: () => protohubSignIn(base),
+    fallback: built.fallback,
+    applied: appliedPath,
+    signIn: protohubSignIn,
     grant: setupGrant,
     onGrant: (grant) => {
       if (!mine()) return;
@@ -150,6 +168,7 @@ function showWindow(): void {
      '  ipcMain.handle("ovis:setup-agent", (event) => serverPage(event.senderFrame) && readChoice(setupChoicePath) === "connected" ? "omp" : null);\n'
      '  ipcMain.on("ovis:setup-start", (event) => { if (event.senderFrame?.url === setupPageUrl) startSetup(); });\n'
      '  ipcMain.on("ovis:setup-skip", (event) => { if (event.senderFrame?.url === setupPageUrl) closeSetup("skipped"); });\n', 1),
+    ('    void start().then(startUpdates);\n', '    void start().then(startUpdates);\n    void syncModels();\n    setInterval(() => void syncModels(), UPDATE_CHECK_INTERVAL_MS);\n', 1),
     # a build for a ProtoHub updates from there alone, as the person who signed in
     ('channel: staging ? "stable" : updateChannel(process.env, stateDir, app.getVersion()) });\n',
      'channel: staging || protohub !== null ? "stable" : updateChannel(process.env, stateDir, app.getVersion()) });\n', 1),
@@ -165,7 +184,16 @@ function showWindow(): void {
      '  updatesOn = true;\n', 1),
     ('      setAppCheck({ is: "checking" });\n',
      '      if (fromProtohub) autoUpdater.requestHeaders = { authorization: `Bearer ${readUpdateToken(updateTokenPath) ?? ""}` };\n'
-     '      setAppCheck({ is: "checking" });\n', 1))
+     '      setAppCheck({ is: "checking" });\n'
+     "      // asked through the updater's own network, which keeps its own addresses\n"
+     '      const hubs = fromProtohub ? await entrances(protohub, built.fallback, (base) => reaches(base, (url, init) => net.fetch(url, init))) : [];\n'
+     '      if (hubs.length > 0 && hubs[0] !== protohub) updateLog(`${protohub} does not answer: this check goes through ${hubs[0]}.`);\n', 1),
+    ('nativeImage, nativeTheme, ', 'nativeImage, nativeTheme, net, ', 1),
+    ('      const sources = feeds;\n', '      const sources = fromProtohub ? hubs.map((base) => ({ ...feeds[0]!, feed: base + UPDATES_PATH })) : feeds;\n', 1),
+    ('        if (sources.length > 1) readFrom(source);\n', '        if (fromProtohub || sources.length > 1) readFrom(source);\n', 1),
+    ('        if (outcome.is !== "latest") break;\n',
+     "        // the ProtoHub's second address has the same files: only for a check or a download that failed at the first\n"
+     '        if (outcome.is !== (fromProtohub ? "failed" : "latest") || quitting) break;\n', 1))
 
 # the setup guide starts on the agent that was just set up, not on another one found here
 edit("apps/web/src/components/SetupGuide.tsx",
@@ -184,8 +212,8 @@ edit("apps/desktop/scripts/build.ts",
     ('  writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION }));\n',
      '  writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION }));\n'
      '  // [local patch: protohub-connect] what the first start signs in to and phones come in through: named by the build, never by the source\n'
-     '  const named = { url: checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? ""), relay: originOf(process.env["OVIS_BUILD_RELAY_URL"]?.trim(), "wss:"), relayApp: originOf(process.env["OVIS_BUILD_RELAY_APP_URL"]?.trim(), "https:") };\n'
-     '  for (const [name, value] of [["OVIS_PROTOHUB_URL", named.url], ["OVIS_BUILD_RELAY_URL", named.relay], ["OVIS_BUILD_RELAY_APP_URL", named.relayApp]] as const) if (process.env[name]?.trim() && value === null) throw new Error(`${name} is not an address this build can use`);\n'
+     '  const named = { url: checkedUrl(process.env["OVIS_PROTOHUB_URL"]?.trim() ?? ""), fallback: checkedUrl(process.env["OVIS_PROTOHUB_FALLBACK_URL"]?.trim() ?? ""), relay: originOf(process.env["OVIS_BUILD_RELAY_URL"]?.trim(), "wss:"), relayApp: originOf(process.env["OVIS_BUILD_RELAY_APP_URL"]?.trim(), "https:") };\n'
+     '  for (const [name, value] of [["OVIS_PROTOHUB_URL", named.url], ["OVIS_PROTOHUB_FALLBACK_URL", named.fallback], ["OVIS_BUILD_RELAY_URL", named.relay], ["OVIS_BUILD_RELAY_APP_URL", named.relayApp]] as const) if (process.env[name]?.trim() && value === null) throw new Error(`${name} is not an address this build can use`);\n'
      '  if (named.url !== null || named.relay !== null) {\n'
      '    writeFileSync(join(stage, PROTOHUB_FILE), JSON.stringify(named));\n'
      '    cpSync(join(here, "omp"), join(stage, "omp"), { recursive: true });\n    const ccs = join(repo, "scripts", "install-ccs.sh");\n    if (existsSync(ccs)) cpSync(ccs, join(stage, "omp", "install-ccs.sh"));\n'

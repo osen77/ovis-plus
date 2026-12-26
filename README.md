@@ -129,10 +129,13 @@ local-patches/apply.sh ./ovis session-search context-percent
 ```bash
 cd apps/desktop
 OVIS_PROTOHUB_URL=https://hub.example.com \
+OVIS_PROTOHUB_FALLBACK_URL=https://hub2.example.com \
 OVIS_BUILD_RELAY_URL=wss://ovis.example.com \
 OVIS_BUILD_RELAY_APP_URL=https://ovis.example.com \
 bun scripts/build.ts
 ```
+
+`OVIS_PROTOHUB_FALLBACK_URL` 是同一台 ProtoHub 的另一个地址，可以不写。平时都走第一个地址，它连不上时，登录和更新才换到这个；手机连接和模型请求不会换。
 
 后两行是手机连接用的自建中继，可以不写。中继用 `local-patches/relay-host/install.sh` 装在一台 Mac 上，它只听本机端口，HTTPS 反代要自己配。中继只转发端到端加密的内容。升级 Ovis 后要重跑一次，手机页面得和电脑端同一版。
 
@@ -146,6 +149,10 @@ local-patches/publish-desktop.sh --dry-run  # 只打包和检查
 ```
 
 地址和证书名写在 `~/.config/ovis-plus/desktop.env`，格式见脚本开头。版本号自动递增，0.5.19 的第一次发布是 0.5.19001。每一版必须用同一张证书签名，换了证书，装过的人就更新不了；脚本发现签名身份变了会停下。
+
+### 模型配置跟着走
+
+登录之后，App 启动时和每小时向 ProtoHub 取一次这个人的模型配置，有变化就并进 OMP：新模型带好上下文、输出上限和图片张数，默认模型换成最新的，下架的拿掉。自己改过的设置不会被动。
 
 `ph-cli` 没有 Windows 版，Windows 上会跳过这一步。
 

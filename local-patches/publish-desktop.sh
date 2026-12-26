@@ -4,6 +4,7 @@
 #   local-patches/publish-desktop.sh --dry-run  只打包和检查，不发布
 # 地址和证书名不进这个公开仓库，写在 ~/.config/ovis-plus/desktop.env：
 #   OVIS_PROTOHUB_URL=https://…      登录和更新都走它
+#   OVIS_PROTOHUB_FALLBACK_URL=https://…  同一台 ProtoHub 的备用入口，前一个连不上时才用，可不写
 #   OVIS_BUILD_RELAY_URL=wss://…     手机中继，可不写
 #   OVIS_BUILD_RELAY_APP_URL=https://…
 #   CSC_NAME="…"                     签名证书。每一版必须是同一张，否则装过的人更新不了
@@ -42,6 +43,7 @@ for arch in arm64 x64; do
     lipo "$program" -verify_arch "$cpu" || bad "$program 缺失或不是 $cpu"
   done
   grep -qxF "url: $feed" "$res/app-update.yml" || bad "更新地址不对"
+  [ "$(plutil -extract fallback raw "$res/ovis/protohub.json" 2>/dev/null || true)" = "${OVIS_PROTOHUB_FALLBACK_URL:-}" ] || bad "备用入口不对"
   # 装着的版本按这一条认新版：两种芯片、前后两版都得一样
   needs=$(codesign -d -r- "$app" 2>/dev/null | sed -n 's/^designated => //p')
   case "$needs" in *"certificate leaf"*) ;; *) bad "没有用证书签名" ;; esac

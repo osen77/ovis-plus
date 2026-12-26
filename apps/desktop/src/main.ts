@@ -1,5 +1,5 @@
 /** The core and its terminals keep running, as for every hc client. */
-import { app, autoUpdater as squirrel, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, screen, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, autoUpdater as squirrel, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, screen, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync, rmSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,7 +24,7 @@ import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink
 import { openOutside, opensOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { homedir, userInfo } from "node:os";
-import { authorizeUrl, builtFor, pkce, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
+import { authorizeUrl, builtFor, entrances, fetchSetup, findOmp, pkce, reaches, readChoice, readUpdateToken, redeem, relayEnv, runSetup, START, syncOmp, UPDATES_PATH, wantsPhCli, writeChoice, writeUpdateToken, type Choice as SetupChoice, type Grant, type SetupHost, type SetupState } from "./protohub.ts";
 import { commandState, installCommand, READ_TERMINAL_PATH, readMacShellPath, SHELL_PATH_SCRIPT, shellPath, writeLauncher, type CommandHost } from "./terminalCommand.ts";
 import { readStagingProfile } from "./stagingProfile.ts";
 import { APP_SESSION, APP_SESSION_FILE, SHARED_SESSION } from "../../../packages/hc/app-session.ts";
@@ -107,6 +107,7 @@ const protohub = built.url;
 Object.assign(process.env, relayEnv(built, process.env));
 const setupChoicePath = join(app.getPath("userData"), "protohub-setup.json");
 const updateTokenPath = join(app.getPath("userData"), "protohub-update-token");
+const appliedPath = join(app.getPath("userData"), "protohub-applied.json");
 let setupOpen = protohub !== null && readChoice(setupChoicePath) === null;
 let setupState: SetupState = START;
 let setupGrant: Grant | null = null;
@@ -355,16 +356,16 @@ function closeSetup(choice: SetupChoice): void {
   else void window?.loadFile(connectPage);
 }
 
-async function protohubSignIn(base: string): Promise<Grant> {
+async function protohubSignIn(bases: [string, ...string[]]): Promise<Grant> {
   const page = '<!doctype html><meta charset="utf-8"><title>Ovis</title><p style="font:16px system-ui;margin:3em;text-align:center">已登录，回到 Ovis 继续。</p>';
   const waiting = await startLoopbackSignIn(undefined, page);
   const secrets = pkce();
   waiting.expect(secrets.state);
-  openOutside(authorizeUrl(base, waiting.redirectUri, secrets));
+  openOutside(authorizeUrl(bases[0], waiting.redirectUri, secrets));
   const code = new URLSearchParams(await waiting.returned).get("code");
   if (code === null) throw new Error("没有授权。");
   showWindow();
-  return redeem(base, code, waiting.redirectUri, secrets.verifier, await wantsPhCli(setupHost, base));
+  return redeem(bases, code, waiting.redirectUri, secrets.verifier, await wantsPhCli(setupHost, protohub!, built.fallback));
 }
 
 const setupHost: SetupHost = {
@@ -375,6 +376,8 @@ const setupHost: SetupHost = {
   isFile,
   installers: join(resources, "omp"),
   localAppData: process.env["LOCALAPPDATA"] ?? null,
+  reaches,
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   run: (program, args, timeoutMs, input) => new Promise((resolve) => {
     const child = execFile(program, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024, cwd: homedir() }, (error, stdout, stderr) => {
       resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : null, out: `${stdout}${stderr}` });
@@ -384,6 +387,19 @@ const setupHost: SetupHost = {
     child.stdin?.end(input ?? "");
   }),
 };
+
+/** the person's models and their limits, kept as the ProtoHub has them now; hourly, and silent (protohub.ts syncOmp) */
+async function syncModels(): Promise<void> {
+  const token = readUpdateToken(updateTokenPath);
+  if (protohub === null || token === null || setupOpen || quitting || readChoice(setupChoicePath) !== "connected") return;
+  try {
+    const setup = await fetchSetup(await entrances(protohub, built.fallback, reaches), token);
+    const omp = await findOmp(setupHost);
+    // a sign-in begun meanwhile writes its own
+    if (omp === null || setupOpen || quitting) return;
+    if (await syncOmp(setupHost, omp, setup, appliedPath)) updateLog("The models and settings from ProtoHub changed: OMP has them now.");
+  } catch (error) { updateLog(`Reading the models from ProtoHub failed: ${message(error)}`); }
+}
 
 function startSetup(): void {
   const base = protohub;
@@ -395,7 +411,9 @@ function startSetup(): void {
   void runSetup({
     host: setupHost,
     base,
-    signIn: () => protohubSignIn(base),
+    fallback: built.fallback,
+    applied: appliedPath,
+    signIn: protohubSignIn,
     grant: setupGrant,
     onGrant: (grant) => {
       if (!mine()) return;
@@ -1135,17 +1153,21 @@ async function startUpdates(): Promise<void> {
     checking ??= (async () => {
       if (fromProtohub) autoUpdater.requestHeaders = { authorization: `Bearer ${readUpdateToken(updateTokenPath) ?? ""}` };
       setAppCheck({ is: "checking" });
+      // asked through the updater's own network, which keeps its own addresses
+      const hubs = fromProtohub ? await entrances(protohub, built.fallback, (base) => reaches(base, (url, init) => net.fetch(url, init))) : [];
+      if (hubs.length > 0 && hubs[0] !== protohub) updateLog(`${protohub} does not answer: this check goes through ${hubs[0]}.`);
       let outcome: CheckOutcome = { is: "latest" };
       // the next feed only when this one has nothing newer (updates.ts checkFeeds); the feeds this check began with, whatever a switch sets meanwhile
-      const sources = feeds;
+      const sources = fromProtohub ? hubs.map((base) => ({ ...feeds[0]!, feed: base + UPDATES_PATH })) : feeds;
       for (const source of sources) {
-        if (sources.length > 1) readFrom(source);
+        if (fromProtohub || sources.length > 1) readFrom(source);
         outcome = await checkForUpdates(autoUpdater, updateLog, (version) => {
           const wanted = !quitting && downloadsUpdate({ found: version, held: offer.staging ?? heldUpdate(), failed, exists: existsSync });
           if (wanted) setAppCheck({ is: "downloading", version, percent: null });
           return wanted;
         });
-        if (outcome.is !== "latest") break;
+        // the ProtoHub's second address has the same files: only for a check or a download that failed at the first
+        if (outcome.is !== (fromProtohub ? "failed" : "latest") || quitting) break;
       }
       // a downloaded or held update is the offer's to show (updates.ts appUpdateState)
       setAppCheck(outcome.is === "failed" ? { is: "failed", error: outcome.error } : outcome.is === "latest" || outcome.is === "rolling" ? outcome : { is: "idle" });
@@ -1362,5 +1384,7 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on("on-ac", updateAwake);
     powerMonitor.on("on-battery", updateAwake);
     void start().then(startUpdates);
+    void syncModels();
+    setInterval(() => void syncModels(), UPDATE_CHECK_INTERVAL_MS);
   });
 }

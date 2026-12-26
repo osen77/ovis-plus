@@ -76,7 +76,9 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
       ...user, skillFolders: skillFolders(user).map(({ dir }) => dir),
       ompDir: ompConfigDir([], Object.entries(user.env).map(([name, value]) => `${name}=${value ?? ""}`), user.home),
       find: (program) => agentDetector.executable(program, [], catalogPlatform(process.platform)),
-      version: async (program, env) => (await captureAgentCommand(program, ["--version"], { timeoutMs: 15_000, stdoutBytes: 4_096, env })).stdout,
+      run: (program, args, { env, stdin } = {}) => captureAgentCommand(program, args, {
+        timeoutMs: 30_000, stdoutBytes: 4_096, cwd: user.home, env, stdin, path: process.platform === "win32" ? undefined : agentDetector.commandPath(program),
+      }),
     };
   }, (seconds) => ctx.timeout(request, seconds));
   if (marketResponse) return marketResponse;

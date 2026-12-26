@@ -1,19 +1,26 @@
-/** [local patch: skill-market] Settings › Skill market: skills and MCP servers from ProtoHub, installed with one press. */
+/**
+ * [local patch: skill-market] Settings › Skill market: skills and MCP servers from ProtoHub, installed with one press. A
+ * skill that is only on GitHub is installed by OMP, in a chat of its own that opens in place of Settings.
+ */
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, Plug } from "lucide-react";
 
 import type { MarketChange, MarketItem, MarketKind, MarketResponse } from "../../../../packages/protocol/market.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { useT } from "../lib/i18n.ts";
-import { changeMarket, fetchMarket, marketProblem } from "../lib/market.ts";
+import { useMachineSessions } from "../lib/machineSessionContext.tsx";
+import { changeMarket, fetchMarket, installWithAgent, marketProblem } from "../lib/market.ts";
+import { useSettings } from "../lib/settings.ts";
 import { Segmented, SettingsBare, SettingsGroup, SettingsQuery, SettingsRow } from "./SettingsControls.tsx";
 import { badgeClasses } from "./ui/Badge.tsx";
 import { Button } from "./ui/Button.tsx";
 import { UiDialog, UiDialogBody, UiDialogClose, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 import { Input } from "./ui/Field.tsx";
 
-export function MarketPage({ watching }: { watching: boolean }) {
+export function MarketPage({ watching, onOpenChat }: { watching: boolean; onOpenChat: (paneId: string, started: boolean) => void }) {
   const t = useT();
+  const { settings } = useSettings();
+  const sessions = useMachineSessions();
   const searching = useContext(SettingsQuery).length > 0;
   const [market, setMarket] = useState<MarketResponse | null>(null);
   const [kind, setKind] = useState<MarketKind>("skill");
@@ -32,22 +39,39 @@ export function MarketPage({ watching }: { watching: boolean }) {
     setBusy(request.id); setProblem(null); setSaid("");
     try {
       const next = await changeMarket(request);
-      if (live.current) { setMarket(next); if (request.action === "install") setSaid(t("Installed. New chats can use it.")); }
+      if (live.current) {
+        setMarket(next);
+        if (next.missed !== undefined) setProblem(t("It could not be changed in {agents}.", { agents: next.missed.join(", ") }));
+        else if (request.action === "install") setSaid(t("Installed. New chats can use it."));
+      }
       return null;
     } catch (error) { return marketProblem(error, t); }
     finally { if (live.current) setBusy(null); }
+  };
+  const withAgent = async (item: MarketItem & { repo: string }): Promise<void> => {
+    setBusy(item.id); setProblem(null); setSaid("");
+    try {
+      const { paneId, started } = await installWithAgent(item, market?.folders ?? [], settings, sessions?.peek("local")?.connection ?? null, t);
+      if (live.current) onOpenChat(paneId, started);
+    } catch (error) { if (live.current) setProblem(error instanceof Error ? error.message : String(error)); }
+    finally { if (live.current) setBusy(null); }
+  };
+  const install = (kind: MarketKind, item: MarketItem): void => {
+    if (item.repo !== undefined) void withAgent({ ...item, repo: item.repo });
+    else if (item.key !== undefined && item.state === "available") setAsking(item);
+    else run({ action: "install", kind, id: item.id });
   };
   const run = (request: MarketChange): void => { void change(request).then((failed) => { if (live.current && failed !== null) setProblem(failed); }); };
 
   const rows = (of: MarketKind) => (of === "skill" ? market?.skills : market?.mcps)?.map((item) => (
     <SettingsRow key={`${of}:${item.id}`} icon={of === "skill" ? BookOpen : Plug} label={item.title} keywords={`${item.description} ${t("Skill market")}`}
       labelNode={<span className="flex flex-col gap-1 min-w-0 py-1">
-        <span className="inline-flex flex-wrap items-center gap-2">{item.title}{item.state !== "available" && <span className={badgeClasses()}>{t("Installed")}</span>}</span>
+        <span className="inline-flex flex-wrap items-center gap-2">{item.title}{item.repo !== undefined && <span className={badgeClasses()}>GitHub</span>}{item.state !== "available" && <span className={badgeClasses()}>{t("Installed")}</span>}</span>
         {item.description !== "" && <span className="text-xs font-normal text-text-dim whitespace-normal">{item.description}</span>}
       </span>}>
       {watching || item.state === "own" ? <span /> : <span className="flex flex-none gap-2">
         {item.state !== "installed" && <Button loading={busy === item.id} disabled={busy !== null} aria-label={`${item.state === "outdated" ? t("Update it") : t("Install")} ${item.title}`}
-          onClick={() => { if (item.key !== undefined && item.state === "available") setAsking(item); else run({ action: "install", kind: of, id: item.id }); }}>{item.state === "outdated" ? t("Update it") : t("Install")}</Button>}
+          onClick={() => install(of, item)}>{item.state === "outdated" ? t("Update it") : t("Install")}</Button>}
         {item.state !== "available" && <Button variant="ghost" disabled={busy !== null} aria-label={`${t("Remove")} ${item.title}`} onClick={() => run({ action: "remove", kind: of, id: item.id })}>{t("Remove")}</Button>}
       </span>}
     </SettingsRow>
@@ -67,7 +91,7 @@ export function MarketPage({ watching }: { watching: boolean }) {
   );
 }
 
-/** The key goes to this PC's OMP settings alone. A refusal keeps the dialog and what was typed. */
+/** The key goes to this PC's own coding agents' settings alone. A refusal keeps the dialog and what was typed. */
 function KeyDialog({ item, ask, onClose, onKey }: { item: MarketItem; ask: NonNullable<MarketItem["key"]>; onClose: () => void; onKey: (key: string) => Promise<string | null> }) {
   const t = useT();
   const field = useRef<HTMLInputElement>(null);

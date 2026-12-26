@@ -3,6 +3,8 @@
  * from (agent-skills.ts), with a record beside its SKILL.md of what was written. Only a folder with that record is the
  * market's: a skill of the same name that came another way stops the install before anything is written. A copy the
  * person changed or added to is kept under ~/.config/ovis/market-backup before an update or a removal takes its place.
+ * A skill OMP installed from GitHub has a record too, which says only whose it is: what was written is not known, so all
+ * of it is kept.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -11,13 +13,15 @@ import { readJsonSync } from "../../platform/fs-json.ts";
 import type { SkillArchive } from "./zip.ts";
 
 export const RECORD = ".ovis-market.json";
+/** `sha256` is empty for one an agent installed */
 export interface SkillRecord { id: string; title: string; description: string; sha256: string; files: Record<string, string> }
 export interface SkillCopy { folder: string; record: SkillRecord }
 
 const sha256 = (data: Buffer): string => createHash("sha256").update(data).digest("hex");
 
 function readRecord(folder: string): SkillRecord | null {
-  const record = readJsonSync<Partial<SkillRecord>>(join(folder, RECORD));
+  const record = readJsonSync<Partial<SkillRecord> & { agent?: unknown }>(join(folder, RECORD));
+  if (typeof record?.id === "string" && record.agent === true) return { id: record.id, title: basename(folder), description: "", sha256: "", files: {} };
   return typeof record?.id === "string" && typeof record.sha256 === "string" && typeof record.files === "object" && record.files !== null
     ? { id: record.id, title: String(record.title ?? basename(folder)), description: String(record.description ?? ""), sha256: record.sha256, files: record.files } : null;
 }

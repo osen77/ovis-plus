@@ -13,11 +13,21 @@ export interface MarketItem {
   description: string;
   /** `own`: an MCP server of the same name the person set up, which Ovis neither changes nor removes */
   state: "available" | "installed" | "outdated" | "own";
+  /** a skill that is only on GitHub (https://github.com/<owner>/<name>): the page asks OMP to install it in a chat of its own */
+  repo?: string;
   /** what the person must bring from the service, and the page that gives it */
   key?: { label: string; url: string; hint?: string };
 }
 
-export interface MarketResponse { offered: boolean; skills: MarketItem[]; mcps: MarketItem[] }
+export interface MarketResponse {
+  offered: boolean;
+  skills: MarketItem[];
+  mcps: MarketItem[];
+  /** the folders a skill goes into on this PC, for the agent that installs one */
+  folders?: string[];
+  /** after a change: the coding agents that did not take it, by name; OMP always did */
+  missed?: string[];
+}
 
 export interface MarketChange {
   action: "install" | "remove";

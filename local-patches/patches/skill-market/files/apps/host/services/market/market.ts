@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MarketChange, MarketErrorCode, MarketItem, MarketResponse } from "../../../../packages/protocol/market.ts";
-import { findRunner, KEY, McpConfigUnreadable, McpDidNotStart, mcpEntry, mcpFiles, mcpState, removeMcp, savedKey, tryMcp, writeMcp, type McpFiles, type McpOffer } from "./mcp.ts";
+import { claudeHome, codexHome, isFolder } from "./mcp-agents.ts";
+import { findRunner, KEY, McpConfigUnreadable, McpDidNotStart, mcpEntry, ompHome, putMcp, recordFile, savedKey, stateAcross, stateIn, takeMcp, tryMcp, type McpHome, type McpHomeState, type McpOffer, type Run } from "./mcp.ts";
 import { installedSkills, installSkill, removeSkill, SkillTaken } from "./skills.ts";
 import { MAX_BYTES, readSkillArchive } from "./zip.ts";
 
@@ -23,11 +24,12 @@ export interface MarketPlaces {
   /** OMP's own folder */
   readonly ompDir: string | null;
   readonly find: (program: string) => Promise<string | null>;
-  readonly version: (program: string, env: Record<string, string>) => Promise<string>;
+  readonly run: Run;
   readonly start?: typeof tryMcp;
 }
 
-interface SkillOffer { id: string; title: string; description: string; sha256: string }
+/** by its archive, or by the repository OMP installs it from */
+interface SkillOffer { id: string; title: string; description: string; sha256?: string; repo?: string }
 interface Catalog { skills: SkillOffer[]; mcps: McpOffer[] }
 
 const PATH = "/api/connect/ovis/market";
@@ -38,6 +40,8 @@ const https = (value: unknown): value is string => { try { return typeof value =
 
 /** `name@1.2.3`: always one version, from the npm registry */
 const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@\d+\.\d+\.\d+$/;
+/** a repository's own page alone: it goes into what OMP is told */
+const REPO = /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/, MCP_ID = /^[a-z][a-z0-9-]{0,31}$/, VARIABLE = /^[A-Z][A-Z0-9_]*$/;
 /** those would change what the runner itself does */
 const RUNNER_VARIABLE = /^(BUN|NODE|NPM|npm|LD|DYLD|PATH$|HOME$)/;
@@ -58,8 +62,12 @@ function readMcpOffer(value: unknown): McpOffer | null {
 export function readCatalog(value: unknown): Catalog {
   if (!isRecord(value) || !Array.isArray(value["skills"]) || !Array.isArray(value["mcps"])) throw new MarketError("unreachable", "not a market");
   return {
-    skills: value["skills"].flatMap((item: unknown) => isRecord(item) && ID.test(text(item["id"])) && /^[0-9a-f]{64}$/.test(text(item["sha256"]))
-      ? [{ id: text(item["id"]), title: text(item["title"]) || text(item["id"]), description: text(item["description"]), sha256: text(item["sha256"]) }] : []),
+    skills: value["skills"].flatMap((item: unknown): SkillOffer[] => {
+      if (!isRecord(item) || !ID.test(text(item["id"]))) return [];
+      const about = { id: text(item["id"]), title: text(item["title"]) || text(item["id"]), description: text(item["description"]) };
+      if (/^[0-9a-f]{64}$/.test(text(item["sha256"]))) return [{ ...about, sha256: text(item["sha256"]) }];
+      return REPO.test(text(item["repo"])) ? [{ ...about, repo: text(item["repo"]) }] : [];
+    }),
     mcps: value["mcps"].flatMap((item: unknown) => { const offer = readMcpOffer(item); return offer === null ? [] : [offer]; }),
   };
 }
@@ -97,49 +105,83 @@ async function fetchCatalog(places: MarketPlaces): Promise<Catalog> {
 
 const configHome = ({ home, env }: MarketPlaces): string => env["XDG_CONFIG_HOME"] || join(home, ".config");
 const backups = (places: MarketPlaces): string => join(configHome(places), "ovis", "market-backup");
-const filesOf = (places: MarketPlaces): McpFiles | null => places.ompDir === null ? null : mcpFiles(places.ompDir, configHome(places));
 
-function stateOf(places: MarketPlaces, catalog: Catalog): MarketResponse {
-  const copies = installedSkills(places.skillFolders), files = filesOf(places);
-  const skills: MarketItem[] = catalog.skills.map(({ id, title, description, sha256 }) => {
+interface McpHomes { homes: McpHome[]; record: string }
+/** OMP, then each of the other two this PC has and has used. */
+async function homesOf({ home, env, ompDir, find, run }: MarketPlaces, configHome: string): Promise<McpHomes> {
+  const claudeDir = env["CLAUDE_CONFIG_DIR"] || join(home, ".claude"), codexDir = env["CODEX_HOME"] || join(home, ".codex");
+  const [claude, codex] = await Promise.all([isFolder(claudeDir) ? find("claude") : null, isFolder(codexDir) ? find("codex") : null]);
+  return { record: recordFile(configHome), homes: [
+    ...(ompDir === null ? [] : [ompHome(ompDir)]),
+    ...(claude === null ? [] : [claudeHome(join(env["CLAUDE_CONFIG_DIR"] || home, ".claude.json"), claude, run)]),
+    ...(codex === null ? [] : [codexHome(codexDir)]),
+  ] };
+}
+
+/** Settings of Claude Code or Codex that cannot be read are the person's to put right: left out, as one of the same name is. */
+function statesIn({ homes, record }: McpHomes, offer: McpOffer): { home: McpHome; state: McpHomeState }[] {
+  return homes.map((home) => {
+    try { return { home, state: stateIn(home, record, offer) }; }
+    catch (error) { if (home.list === "mcps" || !(error instanceof McpConfigUnreadable)) throw error; return { home, state: "own" as const }; }
+  });
+}
+
+async function stateOf(places: MarketPlaces, catalog: Catalog, missed: string[] = []): Promise<MarketResponse> {
+  const copies = installedSkills(places.skillFolders), at = await homesOf(places, configHome(places));
+  const skills: MarketItem[] = catalog.skills.map(({ id, title, description, sha256, repo }) => {
     const mine = copies.filter(({ record }) => record.id === id);
-    return { id, title, description, state: mine.length === 0 ? "available" : mine.every(({ record }) => record.sha256 === sha256) ? "installed" : "outdated" };
+    return { id, title, description, state: mine.length === 0 ? "available" : repo !== undefined || mine.every(({ record }) => record.sha256 === sha256) ? "installed" : "outdated", ...(repo === undefined ? {} : { repo }) };
   });
   // one the market no longer offers is still the person's to remove
   for (const { record: { id, title, description } } of copies) if (!skills.some((item) => item.id === id)) skills.push({ id, title, description, state: "installed" });
-  return { offered: true, skills, mcps: catalog.mcps.map((offer) => ({
-    id: offer.id, title: offer.title, description: offer.description, state: files === null ? "available" : mcpState(files, offer),
+  return { offered: true, skills, folders: [...places.skillFolders], ...(missed.length === 0 ? {} : { missed }), mcps: catalog.mcps.map((offer) => ({
+    id: offer.id, title: offer.title, description: offer.description, state: stateAcross(statesIn(at, offer).map(({ state }) => state)),
     ...(offer.key ? { key: { label: offer.key.label, url: offer.key.url, ...(offer.key.hint === undefined ? {} : { hint: offer.key.hint }) } } : {}),
   })) };
 }
 
-async function installMcp(places: MarketPlaces, offer: McpOffer, given: string | undefined): Promise<void> {
-  const files = filesOf(places);
-  if (files === null || (await places.find("omp")) === null) throw new MarketError("omp_missing");
-  if (mcpState(files, offer) === "own") throw new MarketError("taken", files.config);
-  const key = given?.trim() || savedKey(files, offer);
+/** Each in turn, OMP first: what stops it there stops it, and another agent that does not take it is named. */
+async function inEach(homes: readonly McpHome[], change: (home: McpHome) => Promise<void>): Promise<string[]> {
+  const missed: string[] = [];
+  for (const home of homes) {
+    try { await change(home); } catch (error) { if (home.list === "mcps") throw error; missed.push(home.name); }
+  }
+  return missed;
+}
+
+async function installMcp(places: MarketPlaces, offer: McpOffer, given: string | undefined): Promise<string[]> {
+  const at = await homesOf(places, configHome(places));
+  if (places.ompDir === null || (await places.find("omp")) === null) throw new MarketError("omp_missing");
+  const states = statesIn(at, offer), all = stateAcross(states.map(({ state }) => state));
+  if (all === "own") throw new MarketError("taken", offer.id);
+  // one the person took out of an agent stays out while another has it
+  const into = states.filter(({ state }) => state !== "own" && (state !== "gone" || all === "available")).map(({ home }) => home);
+  const key = given?.trim() || savedKey(into, at.record, offer);
   if (offer.key !== undefined && (key === null || !KEY.test(key))) throw new MarketError("key_needed");
-  const runner = offer.server.type === "npm" ? await findRunner(places.find, places.version) : null;
+  const runner = offer.server.type === "npm" ? await findRunner(places.find, places.run) : null;
   if (offer.server.type === "npm" && runner === null) throw new MarketError("omp_missing");
   const entry = mcpEntry(offer, runner, key);
   await (places.start ?? tryMcp)(entry, { cwd: places.home });
-  writeMcp(files, offer.id, entry);
+  return inEach(into, (home) => putMcp(home, at.record, offer.id, entry));
 }
 
 async function apply(places: MarketPlaces, change: MarketChange): Promise<MarketResponse> {
   const catalog = await fetchCatalog(places);
+  let missed: string[] = [];
   if (change.kind === "mcp") {
-    const files = filesOf(places);
-    if (change.action === "remove") { if (files !== null) removeMcp(files, change.id); }
-    else {
+    if (change.action === "remove") {
+      const { homes, record } = await homesOf(places, configHome(places));
+      missed = await inEach(homes, (home) => takeMcp(home, record, change.id));
+    } else {
       const offer = catalog.mcps.find(({ id }) => id === change.id);
       if (offer === undefined) throw new MarketError("gone");
-      await installMcp(places, offer, change.key);
+      missed = await installMcp(places, offer, change.key);
     }
   } else if (change.action === "remove") removeSkill(places.skillFolders, backups(places), change.id);
   else {
     const offer = catalog.skills.find(({ id }) => id === change.id);
-    if (offer === undefined) throw new MarketError("gone");
+    // one that is only on GitHub is OMP's to install, in the chat the page opens
+    if (offer?.sha256 === undefined) throw new MarketError("gone");
     const answer = await ask(places.env, `/skills/${encodeURIComponent(offer.id)}`, 120_000);
     if (Number(answer.headers.get("content-length") ?? 0) > MAX_BYTES) throw new MarketError("unsafe", "too large");
     let zip: Buffer;
@@ -147,9 +189,9 @@ async function apply(places: MarketPlaces, change: MarketChange): Promise<Market
     if (createHash("sha256").update(zip).digest("hex") !== offer.sha256) throw new MarketError("unsafe", "not the archive the market names");
     let archive;
     try { archive = readSkillArchive(zip); } catch (error) { throw new MarketError("unsafe", error instanceof Error ? error.message : String(error)); }
-    installSkill(places.skillFolders, backups(places), archive, offer);
+    installSkill(places.skillFolders, backups(places), archive, { id: offer.id, title: offer.title, description: offer.description, sha256: offer.sha256 });
   }
-  return stateOf(places, catalog);
+  return stateOf(places, catalog, missed);
 }
 
 const worded = (error: unknown): MarketError => error instanceof MarketError ? error
@@ -159,7 +201,7 @@ const worded = (error: unknown): MarketError => error instanceof MarketError ? e
   : new MarketError("unwritable", error instanceof Error ? error.message : String(error));
 
 export async function readMarket(places: MarketPlaces): Promise<MarketResponse> {
-  try { return stateOf(places, await fetchCatalog(places)); } catch (error) { throw worded(error); }
+  try { return await stateOf(places, await fetchCatalog(places)); } catch (error) { throw worded(error); }
 }
 
 let last: Promise<unknown> = Promise.resolve();

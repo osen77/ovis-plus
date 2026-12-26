@@ -47,6 +47,8 @@ export interface ShellPorts {
   readonly frontUp: () => boolean;
   readonly launchStays: () => boolean;
   readonly keepSaved: () => void;
+  /** [local patch: home-screen-pairing] on a PC's page in an iOS tab: gets its icon a ticket (homeScreen.ts) */
+  readonly readyIcon: ((opened: RelayTransport, offer: RelayOffer) => void) | null;
   readonly accountProbeTargets: () => readonly ProbeTarget[];
   readonly registerPending: (serverId: string) => void;
   readonly codeLapsed: (offer: RelayOffer) => boolean;

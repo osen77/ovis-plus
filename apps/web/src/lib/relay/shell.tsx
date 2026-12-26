@@ -18,6 +18,7 @@ import { onLazyChunkFailure } from "../lazyChunk.ts";
 import { serverScopePath } from "../shellMode.ts";
 import { takeEntryUrl, watchNavigation } from "./boot.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts";
+import { homeOffer, readyHomeIcon } from "./homeScreen.ts";
 import { enrollmentOf, indexedDeviceStore, indexedPendingPush, type RelayDevice, type SavedDevice } from "./device.ts";
 import { pcRemoval, readRemovals } from "./removedPcs.ts";
 import { signInEntry, forgedOffer, iosBrowserTab, keyMismatch, offerOf, shellEntry, oldDashboardHash, type AccountView, type Attempt, type RelayShellMount, type RelayShellState } from "./shellState.ts";
@@ -117,6 +118,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   if (scoped) markTabVisited();
   const launchedHere = scoped && (launchedPc === entry.serverId || (firstOfTab && inNativeApp() && !picked));
   const iosTab = iosBrowserTab({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints ?? 0, standalone: "standalone" in navigator && navigator.standalone === true });
+  // [local patch: home-screen-pairing] an icon opened for the first time pairs by the ticket it was added with
+  const iconOffer = scoped && "standalone" in navigator && navigator.standalone === true ? homeOffer(mount.entryUrl) : null;
+  const readyIcon = iosTab && scoped ? (opened: RelayTransport, offer: RelayOffer): void => { void readyHomeIcon(opened, offer); } : null;
   let shell: Root | null = null, app: Root | null = null, transport: RelayTransport | null = null;
   let last: Attempt | null = null, opening: AbortController | null = null;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -345,7 +349,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   };
   const ports: ShellPorts = {
     account, accountProbeTargets, askNewScan, codeLapsed, countOpen, decisions, directSocket, directTailnet,
-    enrolling, frontUp, keepSaved, label, lastRead, launchStays, launchedHere, linking, markedPairings,
+    enrolling, frontUp, readyIcon, keepSaved, label, lastRead, launchStays, launchedHere, linking, markedPairings,
     mount, navigate, open, readAgain, refusedLinks, registerPending, replace, show, store, sweep,
     get cancelAttempt() { return cancelAttempt; }, get connect() { return connect; },
     get consentOf() { return consentOf; }, get endpointOf() { return endpointOf; }, get failed() { return failed; },
@@ -591,7 +595,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     const saved = await store.get(entry.serverId);
     const consent = saved === undefined ? undefined : savedEntryCheck(saved);
     if (entries !== loaded) return;
-    if (saved === undefined) await openUnpaired(loaded);
+    if (saved === undefined && iconOffer !== null) await connect({ offer: iconOffer, code: true, paired: false, accountless: true, icon: true });
+    else if (saved === undefined) await openUnpaired(loaded);
     else if (consent === "identity-changed") show({ kind: "failed", failure: "identity-changed", name: saved.name ?? null, detail: null, mismatch: keyMismatch(saved.server_id, [{ key: saved.server_public_key, from: "saved" }]) });
     else {
       const active = consent?.owner ? await account.stored() : undefined;

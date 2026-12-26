@@ -43,7 +43,7 @@ export function accountMetas(env: Record<string, string | undefined>): string[] 
  */
 export function shellIndexHtml(html: string, env: Record<string, string | undefined> = {}): string {
   if (!MANIFEST_LINK.test(html)) throw new Error("index.html must link /manifest.webmanifest for the shell to make it relative");
-  const linked = html.replace(MANIFEST_LINK, (_, query: string | undefined) => `<link rel="manifest" href="manifest.webmanifest${query ?? ""}"`);
+  const linked = html.replace(MANIFEST_LINK, (_, query: string | undefined) => `<link rel="ovis-manifest" href="manifest.webmanifest${query ?? ""}"`); // [local patch: home-screen-pairing] linked by apps/web/src/lib/relay/manifestLink.ts
   // first in <head>: the theme boot script (scripts/theme-bootstrap-build.ts) runs where it stands and reads the mode
   const head = /<head>\n?/.exec(linked);
   if (head === null) throw new Error("index.html must hold a <head>");

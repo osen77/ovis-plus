@@ -5,6 +5,7 @@ export const RELAY_CONTROLS = {
   offer: "/api/relay/offer", keep: "/api/relay/offer/keep",
   start: "/api/relay/start", stop: "/api/relay/stop", reset: "/api/relay/reset-identity",
   direct: "/api/relay/direct",
+  home: "/api/relay/home",
 } as const;
 
 /** The Tailscale changes this PC's own window alone may ask for (dispatch.ts ownWindow): serve Ovis on the tailnet, open the app. */

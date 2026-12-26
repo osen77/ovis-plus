@@ -256,6 +256,8 @@ export interface Attempt {
   offer: RelayOffer;
   code: boolean;
   paired: boolean;
+  /** [local patch: home-screen-pairing] a Home Screen icon's first open, by its ticket: one the PC turns down leaves the page asking for a scan */
+  icon?: true;
   /** this attempt paired just now: the PC has not seen the key prove itself on this session yet */
   fresh?: boolean;
   /** this attempt paired just now: an account enrollment follows */
@@ -310,6 +312,9 @@ export function oldDashboardHash(hash: string): boolean {
 
 /** Names one offer link exactly: the note goes with this link, never with another QR code of the same PC. */
 export function offerDigest(offer: RelayOffer): string {
+  // [local patch: home-screen-pairing] an icon's ticket is no link's code (homeScreen.ts)
+  const { code, ...pc } = offer;
+  if (code !== undefined && code.length > 6) return bytesToHex(sha256(utf8ToBytes(`${code}:${encodeOffer(pc, "https://ovis.invalid")}`)));
   return bytesToHex(sha256(utf8ToBytes(encodeOffer(offer, "https://ovis.invalid"))));
 }
 

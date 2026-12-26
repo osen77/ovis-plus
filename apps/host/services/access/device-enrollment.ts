@@ -211,6 +211,11 @@ export class DeviceEnrollment {
     return { device: { id: device.id, label: device.label, role: device.role } };
   }
 
+  /** [local patch: home-screen-pairing] A device a paired one let in with a ticket: that one's addition, and no code is spent (device-home.ts). */
+  pairAdded(label: string, publicKey: string, now: number, addedBy: string, kind?: DeviceKind): { device: DeviceMatch } | null {
+    return this.enrollRelay(label, publicKey, now, false, { addedBy, pairingHere: false, kind });
+  }
+
   /** An `add` that verified: a new member row, announced like any other enrollment. Never for a tombstoned key. */
   addAccountDevice(entry: { id: string; key: string; label: string; kind?: DeviceKind; role: DeviceRole; account: string; addedBy: string; record?: AddRecord }, now = Date.now()): DeviceMatch {
     this.core.assertAccountWritable();

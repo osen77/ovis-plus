@@ -37,6 +37,22 @@ export async function handleRelayRequest(request: Request, pathname: string, con
   }
   if (request.method !== "POST") return fail("method_not_allowed", "Use GET for status and POST for relay actions.", 405);
   if (!updateRequestAllowed(request)) return fail("invalid_relay_request", "Use the relay controls from this app.", 403);
+  // [local patch: home-screen-pairing] a paired device's page, through the relay, asks for its own icon's ticket
+  if (pathname === RELAY_CONTROLS.home) {
+    setRequestRoute(pathname);
+    if (context.peer.kind !== "relay" || caller === null) return fail("relay_only", "Only a device paired through the relay adds its Home Screen icon.", 403);
+    const body = await readJsonObject(request);
+    if (body instanceof Response) return body;
+    const renew = body["renew"];
+    if (renew !== undefined && typeof renew !== "string") return fail("invalid_body", "Send the ticket to renew, or none.", 400);
+    try { return reply(context.services.devices.homeTicket(caller, renew ?? null)); }
+    catch (error) {
+      if (error instanceof DeviceGoneError) return fail(error.code, error.message, 401);
+      if (error instanceof DeviceReadOnlyError) return fail(error.code, error.message, 403);
+      if (error instanceof PcInAccountError) return fail(error.code, error.message, 409);
+      return errorResponse(error);
+    }
+  }
   // A relayed session would hold the relay it runs on; Portal visitors are refused in dispatch.ts (owner_only).
   if (context.peer.kind === "relay") return fail("local_required", "Control the relay from a direct connection to this PC.", 403);
   // the account this PC is to join, named by the call that makes the code (docs/relay.md, "Who gets

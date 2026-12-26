@@ -84,7 +84,7 @@ describe("the shell's page", () => {
 
   it("links its manifest relative to the page, so a PC's scope installs its own", () => {
     const html = shellIndexHtml(indexHtml);
-    expect(html).toMatch(/<link rel="manifest" href="manifest\.webmanifest\?v=\d+" crossorigin="use-credentials" \/>/);
+    expect(html).toMatch(/<link rel="ovis-manifest" href="manifest\.webmanifest\?v=\d+" crossorigin="use-credentials" \/>/);
     expect(html).not.toContain('href="/manifest.webmanifest');
     expect(() => shellIndexHtml("<html><head></head></html>")).toThrow(/manifest/);
   });
@@ -101,7 +101,7 @@ describe("the shell's page", () => {
   });
 
   it("changes nothing else in the page", () => {
-    const html = shellIndexHtml(indexHtml, { OVIS_ACCOUNT_SERVICE_URL: "off" }).replace(`  ${SHELL_META}\n  `, "").replace('href="manifest.webmanifest', 'href="/manifest.webmanifest');
+    const html = shellIndexHtml(indexHtml, { OVIS_ACCOUNT_SERVICE_URL: "off" }).replace(`  ${SHELL_META}\n  `, "").replace('rel="ovis-manifest" href="manifest.webmanifest', 'rel="manifest" href="/manifest.webmanifest');
     expect(html).toBe(indexHtml);
   });
 });

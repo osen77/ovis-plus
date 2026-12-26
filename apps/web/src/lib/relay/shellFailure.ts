@@ -144,6 +144,7 @@ export function createShellFailure(p: ShellPorts) {
       if (p.last !== attempt) return;
     }
     const finalFailure = (refused === undefined ? null : refusalOf(refused)) ?? failure;
+    if (attempt.icon && finalFailure === "code-expired") { p.last = null; p.show({ kind: "empty" }); return; }
     if (finalFailure === "relay-unreachable" && attempt.paired && !attempt.fresh) {
       keepFinding(attempt.offer.server_id, { kind: "offline", reason: "relay", at: Date.now() }, attempt.offer);
     }

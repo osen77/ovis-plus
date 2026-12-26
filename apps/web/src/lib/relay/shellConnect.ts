@@ -198,6 +198,7 @@ export function createShellConnect(p: ShellPorts) {
     p.app = p.mount.renderApp(); p.account.armRefresh();
     p.keepSaved();
     p.registerPending(attempt.offer.server_id);
+    p.readyIcon?.(opened, attempt.offer);
     p.last = { ...attempt, fresh: false };
   };
   const linkRefused = (opened: RelayTransport, attempt: Attempt, error: unknown): boolean => {

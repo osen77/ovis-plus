@@ -16,6 +16,7 @@ import { DeviceAccountAdds } from "./device-account-adds.ts";
 import { DeviceAccountRows } from "./device-account-rows.ts";
 import { DeviceAdmission } from "./device-admission.ts";
 import { DeviceEnrollment } from "./device-enrollment.ts";
+import { DeviceHome } from "./device-home.ts";
 import { DeviceLinking } from "./device-linking.ts";
 import { DeviceListeners } from "./device-listeners.ts";
 import { DeviceMatching } from "./device-matching.ts";
@@ -47,6 +48,7 @@ export class DeviceStoreCore {
   readonly removals: DeviceRemovals;
   readonly matching: DeviceMatching;
   readonly enrollment: DeviceEnrollment;
+  readonly home: DeviceHome;
   readonly admission: DeviceAdmission;
   readonly linking: DeviceLinking;
   readonly loading: DeviceRegistryLoad;
@@ -86,6 +88,7 @@ export class DeviceStoreCore {
     this.removals = new DeviceRemovals(state, this);
     this.matching = new DeviceMatching(state, this);
     this.enrollment = new DeviceEnrollment(state, this);
+    this.home = new DeviceHome(state, this);
     this.admission = new DeviceAdmission(state, this);
     this.linking = new DeviceLinking(state, this);
     this.loading = new DeviceRegistryLoad(state, this);

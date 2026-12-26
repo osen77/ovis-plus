@@ -9,6 +9,7 @@ import { moveQueryToFragment, queryWithoutSignIn } from "../pageQuery.ts";
 import type { loadRelayShell } from "../relay.ts";
 import { browserKeptMark } from "./keptStorage.ts";
 import { SHEEP_FOR } from "./sheepBadges.ts";
+import { linkManifest, manifestWaits } from "./manifestLink.ts";
 
 interface Page {
   location: { href: string; pathname: string; search: string; hash: string };
@@ -35,7 +36,7 @@ export function takeEntryUrl(page: Page): string {
 
 /** An offer, a link that starts a sign-in or a sign-in's return: what the shell reads from the entry alone. */
 function enteredBy(hash: string): boolean {
-  return hash.startsWith("#offer=") || hash.startsWith("#sign-in=") || signInFragment(hash);
+  return hash.startsWith("#offer=") || hash.startsWith("#home=") || hash.startsWith("#sign-in=") || signInFragment(hash);
 }
 
 function signInFragment(hash: string): boolean {
@@ -129,6 +130,8 @@ function tabMemory(): TabMemory | null {
 export function bootRelayShell(container: HTMLElement, renderApp: () => Root, load: typeof loadRelayShell): void {
   const entryUrl = takeEntryUrl(window);
   const navigatedSinceEntry = watchNavigation(window);
+  // [local patch: home-screen-pairing] a PC's page in an iOS tab links its manifest once its icon has a ticket (homeScreen.ts)
+  if (!manifestWaits(window.location.pathname, { userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints ?? 0, standalone: "standalone" in navigator && navigator.standalone === true })) linkManifest();
   void showStart(container);
   // an older entry of this tab's history may still hold its query: it moves as the load's did, before the app reads it
   window.addEventListener("popstate", () => { moveQueryToFragment(window); });

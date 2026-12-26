@@ -77,6 +77,7 @@ export const CSP_DIRECTIVES = [
   "connect-src 'self'",
   "media-src 'self'",
   "frame-src 'self'",
+  "manifest-src 'self'",
   "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -97,6 +98,8 @@ const SHELL_SOURCES: Record<string, string> = {
   "connect-src": `'self' wss: ${DEFAULT_ACCOUNT_SERVICE}`,
   "media-src": "'self' blob:",
   "frame-src": "'self' blob:",
+  // [local patch: home-screen-pairing] the manifest an icon's ticket rides in (homeScreen.ts)
+  "manifest-src": "'self' data:",
 };
 
 /**

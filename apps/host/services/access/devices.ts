@@ -22,6 +22,7 @@ import type { MuxClock } from "../../../../packages/mux/relay-mux-engine.ts";
 import type { Access } from "./access.ts";
 import type { TailnetNodes } from "./tailnet-nodes.ts";
 import type { DeviceAccountAdds } from "./device-account-adds.ts";
+import { HOME_TICKET } from "./device-home.ts";
 import { type DevicePairing, same } from "./device-pairing.ts";
 import { accountVouched, isRelayPublicKey, readDeviceRegistry, type StoredDevice } from "./device-registry.ts";
 import { describe } from "./device-removals.ts";
@@ -364,7 +365,11 @@ export class DeviceStore {
   }
 
 
+  // [local patch: home-screen-pairing] a ticket for the Home Screen icon of the paired device `by` (device-home.ts)
+  homeTicket(by: string, renew: string | null = null, now = Date.now()): { ticket: string; expires_at: string } { return this.core.home.issue(by, renew, now); }
+
   pairRelay(code: string, label: string, publicKey: string, now = Date.now(), admit?: () => boolean, kind?: DeviceKind): { device: DeviceMatch } | null {
+    if (HOME_TICKET.test(code)) return this.acceptsRelayKey(publicKey) ? this.core.home.pair(code, label, publicKey, now, admit, kind) : null;
     return this.core.enrollment.pairRelay(code, label, publicKey, now, admit, kind);
   }
 

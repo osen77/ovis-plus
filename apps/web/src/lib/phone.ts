@@ -82,7 +82,8 @@ export function labelDevice(label: string): NamedDevice | null {
 
 /** This device's {@link deviceLabel}. */
 export function thisDeviceLabel(): string {
-  return deviceLabel(navigator.userAgent, navigator.maxTouchPoints ?? 0, inNativeApp());
+  // [local patch: home-screen-pairing] a Home Screen icon is named as the app, apart from the same phone's Safari
+  return deviceLabel(navigator.userAgent, navigator.maxTouchPoints ?? 0, inNativeApp() || ("standalone" in navigator && navigator.standalone === true));
 }
 
 /** Whether this browser/app is a phone/tablet or another computer. */

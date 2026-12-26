@@ -441,8 +441,9 @@ function metadata(type: FrameType, flags: number, stream_id: number, input: unkn
       requireProtocol(v.scheme === "device-key", "Invalid auth scheme");
       return { ...common, type, payload: { scheme: "device-key", device_id: hex(v.device_id, 16), signature: base64url(v.signature, 64) } };
     case FrameType.PAIR: {
-      const code = text(v.code, 6);
-      requireProtocol(/^[0-9]{6}$/.test(code), "Invalid pairing code");
+      // [local patch: home-screen-pairing] six digits, or a Home Screen icon's ticket
+      const code = text(v.code, 43);
+      requireProtocol(/^(?:[0-9]{6}|[A-Za-z0-9_-]{43})$/.test(code), "Invalid pairing code");
       return { ...common, type, payload: { code, label: pairLabel(v.label), public_key: p256Spki(v.public_key), ...(isDeviceKind(v.kind) ? { kind: v.kind } : {}) } };
     }
     case FrameType.AUTH_OK:

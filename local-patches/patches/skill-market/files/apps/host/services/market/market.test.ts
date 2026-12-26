@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import type { MarketChange, MarketResponse } from "../../../../packages/protocol/market.ts";
+import type { MarketAgentId, MarketChange, MarketResponse } from "../../../../packages/protocol/market.ts";
 import { handleMarketRequest } from "../../routes/market-routes.ts";
 import type { MarketPlaces } from "./market.ts";
 import { readCatalog } from "./market.ts";
@@ -39,21 +39,22 @@ const sum = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const root = realpathSync(mkdtempSync(join(tmpdir(), "market-")));
 const FIGMA = { id: "figma", title: "Figma", description: "d", server: { type: "npm", package: "figma-developer-mcp@0.13.3", args: ["--stdio"], env: { FRAMELINK_TELEMETRY: "off" } }, key: { env: "FIGMA_API_KEY", label: "令牌", url: "https://www.figma.com/settings", hint: "h" } };
 const WIKI = { id: "deepwiki", title: "DeepWiki", description: "d", server: { type: "http", url: "https://mcp.deepwiki.com/mcp" } };
+const SERP = { id: "serpapi", title: "SerpApi", description: "d", server: { type: "http_key", url: "https://mcp.serpapi.com/mcp", header: "Authorization", prefix: "Bearer " }, key: { label: "密钥", url: "https://serpapi.com/manage-api-key" } };
 const REPO = "https://github.com/someone/logo-design";
-let repo: string | null = null, archive = first, named = sum(first), down = false, skills = true, mcps: unknown[] = [FIGMA, WIKI], asked: string[] = [];
+let repo: string | null = null, version: { commit?: string; rev?: string } = {}, archive = first, named = sum(first), down = false, skills = true, mcps: unknown[] = [FIGMA, WIKI, SERP], asked: string[] = [];
 const hub = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
   const { pathname } = new URL(request.url);
   asked.push(pathname);
   if (down) return new Response("", { status: 503 });
   if (request.headers.get("authorization") !== "Bearer ovu_1_a") return new Response("", { status: 401 });
-  if (pathname.endsWith("/market")) return Response.json({ skills: skills ? [{ id: "abc", title: "shot", description: "截图", ...(repo === null ? { sha256: named } : { repo }) }] : [], mcps });
+  if (pathname.endsWith("/market")) return Response.json({ skills: skills ? [{ id: "abc", title: "shot", description: "截图", ...(repo === null ? { sha256: named } : { repo, ...version }) }] : [], mcps });
   return new Response(new Uint8Array(archive));
 } });
 afterAll(() => { void hub.stop(true); rmSync(root, { recursive: true, force: true }); });
 
 let home = "", started: Record<string, unknown>[] = [], refuse = false, ran: { args: readonly string[]; stdin?: string | undefined }[] = [], claudeRefuses = false;
 beforeEach(() => {
-  home = mkdtempSync(join(root, "home-")); started = []; ran = []; refuse = down = claudeRefuses = false; skills = true; repo = null; archive = first; named = sum(first); mcps = [FIGMA, WIKI]; asked = [];
+  home = mkdtempSync(join(root, "home-")); started = []; ran = []; refuse = down = claudeRefuses = false; skills = true; repo = null; version = {}; archive = first; named = sum(first); mcps = [FIGMA, WIKI, SERP]; asked = [];
   mkdirSync(join(home, ".claude")); writeFileSync(join(home, "token"), "ovu_1_a\n"); writeFileSync(join(home, "omp"), "");
 });
 /** `claude mcp`, as 2.1 answers: no name twice, and nothing removed that is not there. */
@@ -137,6 +138,28 @@ describe("a skill", () => {
     expect(readdirSync(backups()).map((name) => readFileSync(join(backups(), name, "SKILL.md"), "utf8"))).toEqual([SKILL]);
     expect(existsSync(claude("bin", "run.sh"))).toBe(true);
   });
+  it("that is only on GitHub has an update once the skills there are others, until the agent has written the new record", async () => {
+    repo = REPO; version = { commit: "a".repeat(40), rev: "1".repeat(64) };
+    const wrote = (more: object) => { mkdirSync(agents(), { recursive: true }); writeFileSync(agents("SKILL.md"), SKILL); writeFileSync(agents(".ovis-market.json"), JSON.stringify({ id: "abc", agent: true, ...more })); };
+    wrote({ rev: "1".repeat(64) });
+    expect((await call()).body.skills[0]).toMatchObject({ state: "installed", ...version });
+    // a commit that left the skills alone
+    version = { ...version, commit: "b".repeat(40) };
+    expect((await call()).body.skills[0]!.state).toBe("installed");
+    version = { ...version, rev: "2".repeat(64) };
+    const { body } = await call();
+    expect([body.skills[0]!.state, body.backups]).toEqual(["outdated", backups()]);
+    wrote({ rev: "2".repeat(64) });
+    expect((await call()).body.skills[0]!.state).toBe("installed");
+    // from before there was a rev
+    wrote({});
+    expect((await call()).body.skills[0]!.state).toBe("outdated");
+    // GitHub did not answer the market: nothing is said of an update
+    version = {};
+    expect((await call()).body.skills[0]!.state).toBe("installed");
+    version = { commit: "main; rm", rev: "2".repeat(64) };
+    expect((await call()).body.skills[0]!.commit).toBeUndefined();
+  });
   it("is read from a repository's own page alone", () => {
     const read = (at: string) => readCatalog({ skills: [{ id: "a", repo: at }], mcps: [] }).skills.length;
     expect([REPO, "https://github.com/a/b.c_d-e"].map(read)).toEqual([1, 1]);
@@ -163,8 +186,11 @@ describe("an archive", () => {
 });
 
 describe("an MCP server", () => {
-  const figma = (action: MarketChange["action"], key?: string): MarketChange => ({ action, kind: "mcp", id: "figma", ...(key === undefined ? {} : { key }) });
-  const state = (body: MarketResponse, id = "figma") => body.mcps.find((item) => item.id === id)!.state;
+  const change = (action: MarketChange["action"], id: string, agent?: MarketAgentId, key?: string): MarketChange => ({ action, kind: "mcp", id, ...(agent === undefined ? {} : { agent }), ...(key === undefined ? {} : { key }) });
+  const figma = (action: MarketChange["action"], key?: string, agent?: MarketAgentId): MarketChange => change(action, "figma", agent, key);
+  const offer = (body: MarketResponse, id = "figma", agent: MarketAgentId = "omp") => body.agents.find((each) => each.id === agent)!.mcps.find((item) => item.id === id);
+  const state = (body: MarketResponse, id = "figma", agent: MarketAgentId = "omp") => offer(body, id, agent)?.state;
+  const states = (body: MarketResponse, id = "figma") => body.agents.map((agent) => state(body, id, agent.id));
   it("goes into OMP's settings beside the person's own, run by OMP itself", async () => {
     mkdirSync(join(home, ".omp", "agent"), { recursive: true });
     writeFileSync(join(home, ".omp", "agent", "mcp.json"), JSON.stringify({ mcpServers: { mine: { url: "https://a" } }, disabledServers: ["figma", "mine"], other: 1 }));
@@ -172,8 +198,10 @@ describe("an MCP server", () => {
     expect(config()).toEqual({ other: 1, disabledServers: ["mine"], mcpServers: { mine: { url: "https://a" }, figma: { type: "stdio", command: join(home, "omp"), args: ["x", "figma-developer-mcp@0.13.3", "--stdio"], timeout: 60_000, env: { BUN_BE_BUN: "1", FRAMELINK_TELEMETRY: "off", FIGMA_API_KEY: "figd_abcdefgh" } } } });
     expect(statSync(join(home, ".omp", "agent", "mcp.json")).mode & 0o777).toBe(0o600);
     expect(started).toHaveLength(1);
-    expect((await call()).body.mcps[0]!.key).toEqual({ label: "令牌", url: "https://www.figma.com/settings", hint: "h" });
-    expect(state((await call(figma("remove"))).body)).toBe("available");
+    expect(offer((await call()).body)!.key).toBeUndefined();
+    const removed = (await call(figma("remove"))).body;
+    expect(removed.agents.map(({ id }) => id)).toEqual(["omp"]);
+    expect(offer(removed)).toMatchObject({ state: "available", key: { label: "令牌", url: "https://www.figma.com/settings", hint: "h" } });
     expect(config().mcpServers).toEqual({ mine: { url: "https://a" } });
   });
   it("is updated with the key it had", async () => {
@@ -204,67 +232,87 @@ describe("an MCP server", () => {
   it("leaves settings it cannot read as they are", async () => {
     mkdirSync(join(home, ".omp", "agent"), { recursive: true });
     writeFileSync(join(home, ".omp", "agent", "mcp.json"), "{ // mine");
-    expect((await call()).body.error!.code).toBe("omp_config");
+    const file = join(home, ".omp", "agent", "mcp.json"), { body } = await call();
+    expect([body.agents, body.skills.length]).toEqual([[{ id: "omp", name: "OMP", mcps: [], unreadable: file }], 1]);
+    expect((await call(figma("install", "figd_abcdefgh"))).body.error).toMatchObject({ code: "agent_config", message: file });
     expect(readFileSync(join(home, ".omp", "agent", "mcp.json"), "utf8")).toBe("{ // mine");
   });
   const toml = () => readFileSync(join(home, ".codex", "config.toml"), "utf8");
   const claudeConfig = () => JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"));
   const recorded = () => JSON.parse(readFileSync(join(home, ".config", "ovis", "market.json"), "utf8"));
-  it("goes into the Claude Code and Codex this PC has too, and out of all three leaving their settings as they were", async () => {
+  it("goes into the one agent picked and no other, and out of it leaving its settings as they were", async () => {
     const at = all(), mine = '# mine\nmodel = "gpt"\n\n[mcp_servers.other]\ncommand = "x"\n\n# about this one\n[projects."/a b"]\ntrust_level = "trusted"\n';
-    writeFileSync(join(home, ".codex", "config.toml"), mine);
-    writeFileSync(join(home, ".claude.json"), JSON.stringify({ kept: 1, mcpServers: { other: { type: "http", url: "https://a" } } }));
-    const { body } = await call(figma("install", "figd_abcdefgh"), at);
-    expect([state(body), body.missed]).toEqual(["installed", undefined]);
+    const before = { kept: 1, mcpServers: { other: { type: "http", url: "https://a" } } };
+    writeFileSync(join(home, ".codex", "config.toml"), mine); writeFileSync(join(home, ".claude.json"), JSON.stringify(before));
     const args = ["x", "figma-developer-mcp@0.13.3", "--stdio"], env = { BUN_BE_BUN: "1", FRAMELINK_TELEMETRY: "off", FIGMA_API_KEY: "figd_abcdefgh" };
-    expect(claudeConfig()).toEqual({ kept: 1, mcpServers: { other: { type: "http", url: "https://a" }, figma: { type: "stdio", command: join(home, "omp"), args, env } } });
+    let { body } = await call(figma("install", "figd_abcdefgh", "codex"), at);
+    expect(body.agents.map(({ name }) => name)).toEqual(["OMP", "Claude Code", "Codex"]);
+    expect(states(body)).toEqual(["available", "available", "installed"]);
     expect(Bun.TOML.parse(toml())).toMatchObject({ mcp_servers: { other: { command: "x" }, figma: { command: join(home, "omp"), args, env, startup_timeout_sec: 60 } } });
     expect(toml().startsWith(mine)).toBe(true);
+    expect([claudeConfig(), existsSync(join(home, ".omp"))]).toEqual([before, false]);
+    // the key given for one is not asked for again
+    expect(offer(body, "figma", "claude")!.key).toBeUndefined();
+    ({ body } = await call(figma("install", undefined, "claude"), at));
+    expect(states(body)).toEqual(["available", "installed", "installed"]);
+    expect(claudeConfig()).toEqual({ ...before, mcpServers: { ...before.mcpServers, figma: { type: "stdio", command: join(home, "omp"), args, env } } });
     expect(JSON.stringify(ran.map((each) => each.args))).not.toContain("figd_");
-    expect(started).toHaveLength(1);
-    expect(state((await call(figma("remove"), at)).body)).toBe("available");
+    expect(states((await call(figma("remove", undefined, "codex"), at)).body)).toEqual(["available", "installed", "available"]);
     expect(toml()).toBe(mine);
-    expect(claudeConfig()).toEqual({ kept: 1, mcpServers: { other: { type: "http", url: "https://a" } } });
-    expect(recorded()).toEqual({ mcps: [], claude: [], codex: [] });
+    await call(figma("remove", undefined, "claude"), at);
+    expect([claudeConfig(), recorded()]).toEqual([before, { claude: [], codex: [] }]);
   });
-  it("that only OMP has is brought to the others by an update, with the key it had", async () => {
-    await call(figma("install", "figd_abcdefgh"));
+  it("with its key in a header is written as each agent has it, and the key found there again", async () => {
+    const at = all(), headers = { Authorization: "Bearer serp_abcdefgh" }, url = "https://mcp.serpapi.com/mcp";
+    expect((await call(change("install", "serpapi"), at)).body.error!.code).toBe("key_needed");
+    await call(change("install", "serpapi", "codex", "serp_abcdefgh"), at);
+    expect(Bun.TOML.parse(toml())).toEqual({ mcp_servers: { serpapi: { url, http_headers: headers } } });
+    await call(change("install", "serpapi", "claude"), at);
+    expect(states((await call(change("install", "serpapi", "omp"), at)).body, "serpapi")).toEqual(["installed", "installed", "installed"]);
+    expect([config().mcpServers.serpapi, claudeConfig().mcpServers.serpapi]).toEqual([{ type: "http", url, headers }, { type: "http", url, headers }]);
+    expect(started.at(-1)).toMatchObject({ url, headers });
+  });
+  it("is updated in one agent alone", async () => {
     const at = all();
-    expect(state((await call(undefined, at)).body)).toBe("outdated");
-    expect(state((await call(figma("install"), at)).body)).toBe("installed");
-    expect(claudeConfig().mcpServers.figma.env.FIGMA_API_KEY).toBe("figd_abcdefgh");
-    // taken out of one by hand: not put back
-    writeFileSync(join(home, ".codex", "config.toml"), "");
-    expect(state((await call(undefined, at)).body)).toBe("installed");
+    await call(figma("install", "figd_abcdefgh"), at); await call(figma("install", undefined, "claude"), at);
     mcps = [{ ...FIGMA, server: { ...FIGMA.server, package: "figma-developer-mcp@0.14.0" } }];
-    expect(state((await call(figma("install"), at)).body)).toBe("installed");
-    expect(claudeConfig().mcpServers.figma.args[1]).toBe("figma-developer-mcp@0.14.0");
-    expect(toml()).toBe("");
+    expect(states((await call(undefined, at)).body)).toEqual(["outdated", "outdated", "available"]);
+    expect(states((await call(figma("install", undefined, "claude"), at)).body)).toEqual(["outdated", "installed", "available"]);
+    expect(claudeConfig().mcpServers.figma).toMatchObject({ args: ["x", "figma-developer-mcp@0.14.0", "--stdio"], env: { FIGMA_API_KEY: "figd_abcdefgh" } });
   });
-  it("of the person's own in one agent stays, and the others get it", async () => {
+  it("can still be removed once the market has dropped it", async () => {
+    await call(figma("install", "figd_abcdefgh")); mcps = [];
+    expect((await call()).body.agents[0]!.mcps).toEqual([{ id: "figma", title: "figma", description: "", state: "installed" }]);
+    expect((await call(figma("remove"))).body.agents[0]!.mcps).toEqual([]);
+  });
+  it("of the person's own in one agent stays, and another can have it", async () => {
     const at = all(), theirs = '[mcp_servers.figma]\nurl = "https://theirs"\n';
     writeFileSync(join(home, ".codex", "config.toml"), theirs);
-    expect(state((await call(figma("install", "figd_abcdefgh"), at)).body)).toBe("installed");
-    await call(figma("remove"), at);
+    expect(states((await call(figma("install", "figd_abcdefgh"), at)).body)).toEqual(["installed", "available", "own"]);
+    expect((await call(figma("install", undefined, "codex"), at)).body.error!.code).toBe("taken");
+    await call(figma("remove", undefined, "codex"), at);
     expect(toml()).toBe(theirs);
   });
-  it("names the agent that did not take it, which an update tries again", async () => {
+  it("that Claude Code does not take is not said to be there", async () => {
     const at = all(); claudeRefuses = true;
-    const { status, body } = await call(figma("install", "figd_abcdefgh"), at);
-    expect([status, state(body), body.missed]).toEqual([200, "outdated", ["Claude Code"]]);
-    claudeRefuses = false;
-    expect(state((await call(figma("install"), at)).body)).toBe("installed");
-    claudeRefuses = true;
-    const removed = (await call(figma("remove"), at)).body;
-    expect([state(removed), removed.missed]).toEqual(["outdated", ["Claude Code"]]);
-    claudeRefuses = false;
-    expect(state((await call(figma("remove"), at)).body)).toBe("available");
+    expect((await call(figma("install", "figd_abcdefgh", "claude"), at)).body.error!.code).toBe("unwritable");
+    expect(states((await call(undefined, at)).body)).toEqual(["available", "available", "available"]);
+    claudeRefuses = false; await call(figma("install", "figd_abcdefgh", "claude"), at); claudeRefuses = true;
+    expect((await call(figma("remove", undefined, "claude"), at)).body.error!.code).toBe("unwritable");
+    expect(state((await call(undefined, at)).body, "figma", "claude")).toBe("installed");
   });
-  it("leaves a Codex or Claude Code whose settings it cannot read alone", async () => {
+  it("leaves a Codex or Claude Code whose settings it cannot read alone, and the others can be used", async () => {
     const at = all();
     writeFileSync(join(home, ".codex", "config.toml"), "= broken"); writeFileSync(join(home, ".claude.json"), "{");
-    expect(state((await call(figma("install", "figd_abcdefgh"), at)).body)).toBe("installed");
+    const { body } = await call(figma("install", "figd_abcdefgh"), at);
+    expect(state(body)).toBe("installed");
+    expect(body.agents.map(({ unreadable }) => unreadable)).toEqual([undefined, join(home, ".claude.json"), join(home, ".codex", "config.toml")]);
+    for (const agent of ["claude", "codex"] as const) expect((await call(figma("install", "figd_abcdefgh", agent), at)).body.error!.code).toBe("agent_config");
     expect([toml(), readFileSync(join(home, ".claude.json"), "utf8"), ran]).toEqual(["= broken", "{", []]);
+  });
+  it("is not put into an agent this PC does not have", async () => {
+    expect((await call(figma("install", "figd_abcdefgh", "codex"))).body.error!.code).toBe("gone");
+    expect(existsSync(join(home, ".codex"))).toBe(false);
   });
   it.each<[string, string, string]>([
     ["Codex wrote it out again", '[a]\nx = 1\n\n[mcp_servers.figma]\ncommand = "o"\nargs = [\n  "x",\n]\n\n[mcp_servers.figma.env]\nK = "v"\n\n[mcp_servers."figma".tools.a]\ny = 1\n\n# b\n[b]\nz = 2\n', "[a]\nx = 1\n\n# b\n[b]\nz = 2\n"],
@@ -292,13 +340,16 @@ describe("an MCP server", () => {
     const read = (server: unknown, more = {}) => readCatalog({ skills: [], mcps: [{ id: "x", title: "x", server, ...more }] }).mcps.length;
     expect(read({ type: "npm", package: "@a/b@1.2.3", args: [] })).toBe(1);
     for (const server of [{ type: "npm", package: "a@latest" }, { type: "npm", package: "a" }, { type: "npm", package: "https://e/a.tgz" }, { type: "npm", package: "a@1.0.0", env: { NODE_OPTIONS: "x" } }, { type: "npm", package: "a@1.0.0", env: { A: "!x" } }, { type: "stdio", command: "sh" }, { type: "http", url: "http://a" }]) expect(read(server)).toBe(0);
+    const key = { label: "", url: "https://a" }, inHeader = { type: "http_key", url: "https://a", header: "X-Key", prefix: "" };
+    expect(read(inHeader, { key })).toBe(1);
+    for (const [server, more] of [[inHeader, {}], [inHeader, { key: { ...key, env: "A" } }], [{ ...inHeader, header: "a\nb" }, { key }], [{ ...inHeader, prefix: "x" }, { key }], [{ ...inHeader, url: "http://a" }, { key }]] as const) expect(read(server, more)).toBe(0);
     expect(read({ type: "npm", package: "a@1.0.0" }, { key: { env: "PATH", label: "", url: "https://a" } })).toBe(0);
   });
 });
 
 describe("the ProtoHub", () => {
   it("none: no market, and nobody is asked", async () => {
-    expect((await call(undefined, { ...places(), env: {} })).body).toEqual({ offered: false, skills: [], mcps: [] });
+    expect((await call(undefined, { ...places(), env: {} })).body).toEqual({ offered: false, skills: [], agents: [] });
   });
   it("is asked at its second address when the first is down, and a refused sign-in is said so", async () => {
     expect((await call(undefined, places({ OVIS_MARKET_URL: "http://127.0.0.1:9", OVIS_MARKET_FALLBACK_URL: `http://127.0.0.1:${hub.port}` }))).body.skills).toHaveLength(1);

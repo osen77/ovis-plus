@@ -32,7 +32,7 @@ export function claudeHome(file: string, program: string, run: Run): McpHome {
     if (read(id) !== undefined) throw new Error("claude mcp remove left it there");
   };
   return {
-    name: "Claude Code", list: "claude", read, remove,
+    id: "claude", name: "Claude Code", list: "claude", read, remove,
     async write(id, entry) {
       const before = read(id);
       const add = (to: Entry) => run(program, ["mcp", "add-json", "-s", "user", id, "-"], { stdin: JSON.stringify(plain(to)) });
@@ -48,10 +48,12 @@ export function claudeHome(file: string, program: string, run: Run): McpHome {
 
 const quoted = (value: unknown): string => JSON.stringify(String(value));
 function table(id: string, entry: Entry): string {
-  const env = isRecord(entry["env"]) ? Object.entries(entry["env"]) : [], args = Array.isArray(entry["args"]) ? entry["args"] : [];
-  return [`[mcp_servers.${id}]`, ...(entry["type"] === "http" ? [`url = ${quoted(entry["url"])}`] : [
+  const args = Array.isArray(entry["args"]) ? entry["args"] : [];
+  const inline = (name: string, values: unknown): string[] => !isRecord(values) || Object.keys(values).length === 0 ? []
+    : [`${name} = { ${Object.entries(values).map(([key, value]) => `${key} = ${quoted(value)}`).join(", ")} }`];
+  return [`[mcp_servers.${id}]`, ...(entry["type"] === "http" ? [`url = ${quoted(entry["url"])}`, ...inline("http_headers", entry["headers"])] : [
     `command = ${quoted(entry["command"])}`, `args = [${args.map(quoted).join(", ")}]`,
-    ...(env.length === 0 ? [] : [`env = { ${env.map(([name, value]) => `${name} = ${quoted(value)}`).join(", ")} }`]), "startup_timeout_sec = 60"])].join("\n") + "\n";
+    ...inline("env", entry["env"]), "startup_timeout_sec = 60"])].join("\n") + "\n";
 }
 
 const HEADER = /^\s*\[\[?\s*([\w."'\s-]+?)\s*\]\]?\s*(#.*)?$/;
@@ -85,7 +87,7 @@ export function codexHome(dir: string): McpHome {
     return config;
   };
   const servers = (config: Record<string, unknown>): Record<string, unknown> => config["mcp_servers"] as Record<string, unknown> | undefined ?? {};
-  const read = (id: string): Entry | undefined => { const entry = servers(parse(readText(file)))[id]; return isRecord(entry) ? entry : undefined; };
+  const read = (id: string): Entry | undefined => { const entry = servers(parse(readText(file)))[id]; return !isRecord(entry) ? undefined : entry["http_headers"] === undefined ? entry : { ...entry, headers: entry["http_headers"] }; };
   /** Only what parses to the same settings but for `id` is written. */
   const change = (id: string, entry: Entry | null): void => {
     const text = readText(file), rest = without(text, id);
@@ -98,7 +100,7 @@ export function codexHome(dir: string): McpHome {
     if (!isDeepStrictEqual(others(text), others(next)) || (now === undefined) !== (entry === null)) throw new McpConfigUnreadable(file);
     writeWhole(file, next);
   };
-  return { name: "Codex", list: "codex", read, write: (id, entry) => change(id, entry), remove: (id) => { if (read(id) !== undefined) change(id, null); } };
+  return { id: "codex", name: "Codex", list: "codex", read, write: (id, entry) => change(id, entry), remove: (id) => { if (read(id) !== undefined) change(id, null); } };
 }
 
 export const isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;

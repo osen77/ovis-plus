@@ -22,7 +22,7 @@ import { ChatPage } from "./SettingsChatPage.tsx";
 import { TerminalPage } from "./SettingsTerminalPage.tsx";
 import { AlertsPage } from "./SettingsAlertsPage.tsx";
 import { ExperimentalPage } from "./SettingsExperimentalPage.tsx";
-import { MarketPage } from "./SettingsMarketPage.tsx";
+import { MarketPage, MarketUpdates } from "./SettingsMarketPage.tsx";
 import { GitHubPage } from "./SettingsGitHubPage.tsx";
 import { ShortcutsPage } from "./SettingsShortcutsPage.tsx";
 import { DEVICES_SECTION, DevicesPage } from "./SettingsDevicesPage.tsx";
@@ -492,6 +492,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
                       >
                         <Icon aria-hidden="true" />
                         <span className="flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{label(id)}</span>
+                        {id === "market" && <MarketUpdates />}
                         <ChevronRight className="settings-tab-chevron hidden [@media(max-width:640px)]:block" aria-hidden="true" />
                       </UiTabsTab>
                     ))}

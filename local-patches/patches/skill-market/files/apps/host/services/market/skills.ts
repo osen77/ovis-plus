@@ -13,15 +13,15 @@ import { readJsonSync } from "../../platform/fs-json.ts";
 import type { SkillArchive } from "./zip.ts";
 
 export const RECORD = ".ovis-market.json";
-/** `sha256` is empty for one an agent installed */
-export interface SkillRecord { id: string; title: string; description: string; sha256: string; files: Record<string, string> }
+/** one an agent installed has no `sha256`, and the `rev` it was told */
+export interface SkillRecord { id: string; title: string; description: string; sha256: string; rev?: string; files: Record<string, string> }
 export interface SkillCopy { folder: string; record: SkillRecord }
 
 const sha256 = (data: Buffer): string => createHash("sha256").update(data).digest("hex");
 
 function readRecord(folder: string): SkillRecord | null {
   const record = readJsonSync<Partial<SkillRecord> & { agent?: unknown }>(join(folder, RECORD));
-  if (typeof record?.id === "string" && record.agent === true) return { id: record.id, title: basename(folder), description: "", sha256: "", files: {} };
+  if (typeof record?.id === "string" && record.agent === true) return { id: record.id, title: basename(folder), description: "", sha256: "", ...(typeof record.rev === "string" ? { rev: record.rev } : {}), files: {} };
   return typeof record?.id === "string" && typeof record.sha256 === "string" && typeof record.files === "object" && record.files !== null
     ? { id: record.id, title: String(record.title ?? basename(folder)), description: String(record.description ?? ""), sha256: record.sha256, files: record.files } : null;
 }

@@ -7,33 +7,49 @@ export const MARKET_PATH = "/api/market";
 
 export type MarketKind = "skill" | "mcp";
 
+/** The coding agents an MCP server can go into, each on its own; skills go to all of them at once. */
+export type MarketAgentId = "omp" | "claude" | "codex";
+
 export interface MarketItem {
   id: string;
   title: string;
   description: string;
-  /** `own`: an MCP server of the same name the person set up, which Ovis neither changes nor removes */
+  /** `outdated`: the market has another version. `own`: an MCP server of the same name the person set up, which Ovis neither changes nor removes */
   state: "available" | "installed" | "outdated" | "own";
   /** a skill that is only on GitHub (https://github.com/<owner>/<name>): the page asks OMP to install it in a chat of its own */
   repo?: string;
-  /** what the person must bring from the service, and the page that gives it */
+  /** which commit of `repo` to install, and what tells its skills from another's; neither while the market does not know */
+  commit?: string;
+  rev?: string;
+  /** what the person must bring from the service, and the page that gives it; not where another agent here has it already */
   key?: { label: string; url: string; hint?: string };
+}
+
+export interface MarketAgent {
+  id: MarketAgentId;
+  name: string;
+  mcps: MarketItem[];
+  /** its settings, where they cannot be read: nothing is offered for it then */
+  unreadable?: string;
 }
 
 export interface MarketResponse {
   offered: boolean;
   skills: MarketItem[];
-  mcps: MarketItem[];
-  /** the folders a skill goes into on this PC, for the agent that installs one */
+  /** OMP, then the others this PC has */
+  agents: MarketAgent[];
+  /** the folders a skill goes into on this PC, and the one an older copy is kept in, for the agent that installs one */
   folders?: string[];
-  /** after a change: the coding agents that did not take it, by name; OMP always did */
-  missed?: string[];
+  backups?: string;
 }
 
 export interface MarketChange {
   action: "install" | "remove";
   kind: MarketKind;
   id: string;
+  /** for an MCP server; OMP where it is left out */
+  agent?: MarketAgentId;
   key?: string;
 }
 
-export type MarketErrorCode = "signed_out" | "unreachable" | "gone" | "unsafe" | "taken" | "omp_missing" | "omp_config" | "key_needed" | "no_start" | "unwritable";
+export type MarketErrorCode = "signed_out" | "unreachable" | "gone" | "unsafe" | "taken" | "omp_missing" | "agent_config" | "key_needed" | "no_start" | "unwritable";

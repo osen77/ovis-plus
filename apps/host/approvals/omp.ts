@@ -25,6 +25,7 @@
 import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
 import type { ApprovalDecision } from "./hub.ts";
 import { contextUsage, extensionApprovals } from "./extension.ts";
+import { OMP_MODEL_GLUE } from "./omp-model-glue.ts";
 
 export const OMP_HOOK_MIN_VERSION = "18.14.0";
 
@@ -35,7 +36,7 @@ const DENY_LABEL = "Deny";
 /** The most `bash` calls the extension remembers between their `tool_call` and their approval. */
 const CALLS_MAX = 64;
 
-const GLUE = `
+const GLUE = `${OMP_MODEL_GLUE}
 const CALLS_MAX = ${CALLS_MAX};
 
 /** The request of a call seen whose approval prompt this is, exactly, or null (see the adapter's header). */
@@ -69,8 +70,13 @@ export default function ovisApprovals(pi) {
   on("agent_end", reportContext);
   on("session_compact", reportContext);
   on("session_switch", reportContext);
+  // [local patch: omp-model-switch] the chat's model button (agents/omp/omp-model.ts)
+  const mainTerminal = (ctx) => ctx?.mode === "tui" && ctx.agent?.kind === "main";
+  on("session_switch", (_event, ctx) => { if (mainTerminal(ctx)) serveModel(pi, ctx); });
+  on("session_shutdown", (_event, ctx) => { if (mainTerminal(ctx)) stopModel(); });
   on("session_start", (event, ctx) => {
     reportContext(event, ctx);
+    if (mainTerminal(ctx)) serveModel(pi, ctx);
     const ui = ctx?.ui;
     // omp's terminal UI only: in its RPC mode the dialogs are the RPC client's
     if (ctx?.mode !== "tui" || !ctx.hasUI || typeof ui?.approve !== "function" || wrapped.has(ui)) return;

@@ -33,6 +33,7 @@ import { isOmoProcess, omoProcessIdentity } from "./omo/omo.ts";
 import { startDshTui } from "./dsh/dsh-launch.ts";
 import { omoCommand, sendOmoCommand } from "./omo/omo-send.ts";
 import { parseGjcSuggestion, parseOmpSuggestion } from "./omp/omp-input.ts";
+import { ompModel } from "./omp/omp-model.ts";
 import { openCodeCommand, sendOpenCodeCommand, type OpenCodeCommandContext } from "./opencode/opencode-send.ts";
 
 type Launcher = { program: string; abandon(): void };
@@ -139,7 +140,9 @@ const drivers = {
     approval: ompApprovals, prompt: dialogs("omp", { suggestion: parseOmpSuggestion }),
     stream: streamReaders.omp, resume: sessionResume("omp", "-r"),
     rewriteCommand: text => text.trim() === "/model" ? "/switch" : text,
-    terminalModelReason: () => "omp lists its models only by refreshing its sign-in: pick one in its terminal with /model",
+    // [local patch: omp-model-switch] by the extension Ovis starts omp with
+    model: ompModel,
+    terminalModelReason: () => "This omp runs without Ovis's extension: pick a model in its terminal with /model, or start omp again from Ovis",
   },
   copilot: {
     approval: copilotApprovals, prompt: dialogs("copilot", { blockedOnly: true, question: boundCopilotQuestion }), stream: streamReaders.copilot,

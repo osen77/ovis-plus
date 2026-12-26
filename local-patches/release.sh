@@ -17,7 +17,11 @@ rev=$(git rev-parse 'FETCH_HEAD^{commit}')
 mkdir "$tmp/src"; git archive "$rev" | tar x -C "$tmp/src"
 "$root/local-patches/apply.sh" "$tmp/src"
 (cd "$tmp/src" && bun install --frozen-lockfile && bun run typecheck && bun run build)
-(cd "$tmp/src" && find "$root/local-patches/patches" -name '*.test.ts*' | sed 's|.*/files/|./|' | OVIS_STATE_DIR="$tmp/state" xargs bun test)
+# 跑补丁自带的测试，以及 change.patch 改到的测试（*.contract.test.ts 会碰真实的 herdr，不在这里跑）
+{ find "$root/local-patches/patches" -name '*.test.ts*' | sed 's|.*/files/|./|'
+  find "$root/local-patches/patches" -name change.patch -exec sed -n 's|^+++ b/\(.*\.test\.tsx\{0,1\}\)$|./\1|p' {} + | grep -v '\.contract\.test\.' || true
+} | sort -u > "$tmp/tests"
+(cd "$tmp/src" && OVIS_STATE_DIR="$tmp/state" xargs bun test < "$tmp/tests")
 rm -rf "$tmp/src/node_modules" "$tmp/src/dist" "$tmp/src/.tsbuild"
 mkdir -p "$tmp/keep/docs"; cp -R README.md local-patches "$tmp/keep/"; cp -R docs/plus "$tmp/keep/docs/"
 git rm -rqf . ; cp -R "$tmp/src/." .

@@ -9,7 +9,8 @@ p = Path('apps/host/agents/claude/claude-preview-screen.ts')
 s = p.read_text()
 pairs = [
 ('''const cjk = ''', '''/** [local patch: claude-preview-blink] A group of tool calls on a row of its own, with no ⎿ below it. */
-const toolGroup = /^(?:[A-Z][a-z]+ing\\b.*…(?: · (?:\\d+[hms] ?)+)?|(?:Ran|Read|Searched for|Edited|Listed|Created|Called) (?:\\d+|an?) [a-z][^.!?:]*)$/u;
+const groupStep = String.raw`(?:ran|read|searched for|edited|listed|created) (?:\\d+|an?) (?:shell commands?|files?|patterns?|director(?:y|ies))`;
+const toolGroup = new RegExp(String.raw`^(?:[A-Z][a-z]+ing (?:for )?(?:\\d+|an?) .*…(?: · (?:\\d+[hms] ?)+)?|(?=[A-Z])(?i:${groupStep})(?:, ${groupStep})*)$`, "u");
 const cjk = '''),
 ('''  let start = end;
 ''', '''  if (toolGroup.test((rows[end] ?? "").slice(2)) && (/^[●⏺] /u.test(rows[end]!) || !rows[end - 1])) return null;

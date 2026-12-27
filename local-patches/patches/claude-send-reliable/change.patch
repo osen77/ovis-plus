@@ -1,6 +1,6 @@
 diff --git a/apps/host/agents/claude/claude-box.fake.ts b/apps/host/agents/claude/claude-box.fake.ts
 new file mode 100644
-index 00000000..8a03a1f1
+index 000000000..8a03a1f14
 --- /dev/null
 +++ b/apps/host/agents/claude/claude-box.fake.ts
 @@ -0,0 +1,6 @@
@@ -11,7 +11,7 @@ index 00000000..8a03a1f1
 +  return [RULE, `❯ ${data.slice("\u001b[200~".length, -"\u001b[201~".length)}`, RULE].join("\n");
 +}
 diff --git a/apps/host/agents/claude/claude-input.test.ts b/apps/host/agents/claude/claude-input.test.ts
-index 6c17974f..2a4c1ba9 100644
+index 6c17974fc..2a4c1ba9b 100644
 --- a/apps/host/agents/claude/claude-input.test.ts
 +++ b/apps/host/agents/claude/claude-input.test.ts
 @@ -1,6 +1,7 @@
@@ -263,7 +263,7 @@ index 6c17974f..2a4c1ba9 100644
    });
  });
 diff --git a/apps/host/agents/claude/claude-input.ts b/apps/host/agents/claude/claude-input.ts
-index 08a23334..05d3af4e 100644
+index 08a23334c..05d3af4ee 100644
 --- a/apps/host/agents/claude/claude-input.ts
 +++ b/apps/host/agents/claude/claude-input.ts
 @@ -124,6 +124,7 @@ function claudeGreyInput(ansi: string): string | null {
@@ -653,7 +653,7 @@ index 08a23334..05d3af4e 100644
  }
  
 diff --git a/apps/host/conventions.test.ts b/apps/host/conventions.test.ts
-index c7308d09..c3d0c192 100644
+index c7308d09b..c3d0c192a 100644
 --- a/apps/host/conventions.test.ts
 +++ b/apps/host/conventions.test.ts
 @@ -841,8 +841,8 @@ describe("a sink decides its write only once the write gate admitted it", () =>
@@ -669,7 +669,7 @@ index c7308d09..c3d0c192 100644
      [`${host}/core/agent-controller.ts`]: ["claudeRewindOpen", "paneProcessInfo"],
 diff --git a/apps/host/core/claude-box.ts b/apps/host/core/claude-box.ts
 new file mode 100644
-index 00000000..cc1b73ce
+index 000000000..cc1b73ce4
 --- /dev/null
 +++ b/apps/host/core/claude-box.ts
 @@ -0,0 +1,49 @@
@@ -723,7 +723,7 @@ index 00000000..cc1b73ce
 +  return foldedPlaceholder(words) ? "folded" : "words";
 +}
 diff --git a/apps/host/core/claude-dialog-send.test.ts b/apps/host/core/claude-dialog-send.test.ts
-index 90883149..fe518a3d 100644
+index 90883149e..fe518a3d1 100644
 --- a/apps/host/core/claude-dialog-send.test.ts
 +++ b/apps/host/core/claude-dialog-send.test.ts
 @@ -7,9 +7,10 @@ import { sessionBinding } from "../../../packages/protocol/live-session.ts";
@@ -895,7 +895,7 @@ index 90883149..fe518a3d 100644
    "allows display wrapping on Send anyway while refusing edits (%s)", async mode => {
      const narrow = "─".repeat(20);
 diff --git a/apps/host/core/claude-queue.fake.ts b/apps/host/core/claude-queue.fake.ts
-index 64d965d5..a56ddb17 100644
+index 64d965d5e..a56ddb172 100644
 --- a/apps/host/core/claude-queue.fake.ts
 +++ b/apps/host/core/claude-queue.fake.ts
 @@ -1,5 +1,6 @@
@@ -924,7 +924,7 @@ index 64d965d5..a56ddb17 100644
      screen = beforeWrite?.("Enter") ?? screen;
 diff --git a/apps/host/core/claude-redraw-send.test.ts b/apps/host/core/claude-redraw-send.test.ts
 new file mode 100644
-index 00000000..23cb770b
+index 000000000..23cb770b1
 --- /dev/null
 +++ b/apps/host/core/claude-redraw-send.test.ts
 @@ -0,0 +1,743 @@
@@ -1673,7 +1673,7 @@ index 00000000..23cb770b
 +});
 diff --git a/apps/host/core/claude-redraw.test.ts b/apps/host/core/claude-redraw.test.ts
 new file mode 100644
-index 00000000..9724ee8f
+index 000000000..9724ee8f0
 --- /dev/null
 +++ b/apps/host/core/claude-redraw.test.ts
 @@ -0,0 +1,155 @@
@@ -1834,7 +1834,7 @@ index 00000000..9724ee8f
 +});
 diff --git a/apps/host/core/claude-redraw.ts b/apps/host/core/claude-redraw.ts
 new file mode 100644
-index 00000000..ffe1cae0
+index 000000000..ffe1cae0d
 --- /dev/null
 +++ b/apps/host/core/claude-redraw.ts
 @@ -0,0 +1,129 @@
@@ -1968,7 +1968,7 @@ index 00000000..ffe1cae0
 +  }
 +}
 diff --git a/apps/host/core/composer.ts b/apps/host/core/composer.ts
-index 3e5c926d..ad9b7f8a 100644
+index 3e5c926d0..ad9b7f8a2 100644
 --- a/apps/host/core/composer.ts
 +++ b/apps/host/core/composer.ts
 @@ -9,7 +9,8 @@ import { AGENT_INPUT_DRAFT_MESSAGE, CLAUDE_FOLDED_DRAFT_MESSAGE, FALLBACK_ENTER_
@@ -2259,7 +2259,7 @@ index 3e5c926d..ad9b7f8a 100644
            noteSubmitted(paneId, sent, recorded(command), sentAt);
            return;
 diff --git a/apps/host/core/outcome-delivery.test.ts b/apps/host/core/outcome-delivery.test.ts
-index 904bfda5..ef003751 100644
+index 904bfda5a..ef003751e 100644
 --- a/apps/host/core/outcome-delivery.test.ts
 +++ b/apps/host/core/outcome-delivery.test.ts
 @@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
@@ -2306,7 +2306,7 @@ index 904bfda5..ef003751 100644
    spyOn(client, "paneScrollInfo").mockImplementation(() => scrollRead);
 diff --git a/apps/host/core/paste-watch.ts b/apps/host/core/paste-watch.ts
 new file mode 100644
-index 00000000..3119f431
+index 000000000..3119f4316
 --- /dev/null
 +++ b/apps/host/core/paste-watch.ts
 @@ -0,0 +1,49 @@
@@ -2360,7 +2360,7 @@ index 00000000..3119f431
 +  }
 +}
 diff --git a/apps/host/core/pending-dispatch.ts b/apps/host/core/pending-dispatch.ts
-index 3ad75d8a..266bb7cc 100644
+index 3ad75d8ac..266bb7cc8 100644
 --- a/apps/host/core/pending-dispatch.ts
 +++ b/apps/host/core/pending-dispatch.ts
 @@ -11,7 +11,9 @@ import { agentDriver } from "../agents/agent-driver.ts";
@@ -2449,7 +2449,7 @@ index 3ad75d8a..266bb7cc 100644
        if (automatic && !wrote && fault.code === "agent_blocked" && !unannounced) {
          const before = pending.current(paneId);
 diff --git a/apps/host/core/pending-identity-race.test.ts b/apps/host/core/pending-identity-race.test.ts
-index c4ee0444..3ff23f78 100644
+index c4ee04441..3ff23f78e 100644
 --- a/apps/host/core/pending-identity-race.test.ts
 +++ b/apps/host/core/pending-identity-race.test.ts
 @@ -1,3 +1,4 @@
@@ -2482,7 +2482,7 @@ index c4ee0444..3ff23f78 100644
    });
    spyOn(client, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard, confirm) => { await allowWrite(guard, confirm); writes.push(...keys); });
 diff --git a/apps/host/core/pi-branch.test.ts b/apps/host/core/pi-branch.test.ts
-index 572db67f..ebe99d14 100644
+index 572db67ff..ebe99d14b 100644
 --- a/apps/host/core/pi-branch.test.ts
 +++ b/apps/host/core/pi-branch.test.ts
 @@ -8,6 +8,7 @@ import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../package
@@ -2503,7 +2503,7 @@ index 572db67f..ebe99d14 100644
      cleanup.push(piHandoff(f.path, {
        async attach() { attached = writes.length ? "Enter" : "paste"; },
 diff --git a/apps/host/core/status.test.ts b/apps/host/core/status.test.ts
-index 3146e50d..4a1ccb52 100644
+index 3146e50dd..4a1ccb524 100644
 --- a/apps/host/core/status.test.ts
 +++ b/apps/host/core/status.test.ts
 @@ -7,6 +7,7 @@ import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
@@ -2559,7 +2559,7 @@ index 3146e50d..4a1ccb52 100644
            await d.flush();
            expect(d.writes.slice(1)).toEqual(["paste \u001b[200~next\u001b[201~", "keys Enter"]);
 diff --git a/apps/host/core/target-guard.ts b/apps/host/core/target-guard.ts
-index 3ec6da12..4a4bd874 100644
+index 3ec6da122..4a4bd8741 100644
 --- a/apps/host/core/target-guard.ts
 +++ b/apps/host/core/target-guard.ts
 @@ -352,16 +352,18 @@ export function createTargetWriter(
@@ -2586,7 +2586,7 @@ index 3ec6da12..4a4bd874 100644
    };
 diff --git a/apps/host/fixtures/claude-paste-rows.json b/apps/host/fixtures/claude-paste-rows.json
 new file mode 100644
-index 00000000..8863753d
+index 000000000..8863753de
 --- /dev/null
 +++ b/apps/host/fixtures/claude-paste-rows.json
 @@ -0,0 +1,31 @@
@@ -2622,33 +2622,39 @@ index 00000000..8863753d
 +  {"version": "2.1.354", "width": 59, "scrolled": false, "sent": "x 죶뽒둡챧졭 톅듻켳뙮밬풿겝윥홖퀷깑쎓웯얼븄혬훛괬뇊뇃\t", "rows": ["❯ x 죶뽒둡챧졭 톅듻켳뙮밬풿겝윥홖퀷깑쎓웯얼븄혬훛괬뇊뇃", ""]}
 +]
 diff --git a/apps/host/herdr/legacy/socket.ts b/apps/host/herdr/legacy/socket.ts
-index debeb3a8..8f9579fc 100644
+index debeb3a86..05c6c6cf1 100644
 --- a/apps/host/herdr/legacy/socket.ts
 +++ b/apps/host/herdr/legacy/socket.ts
-@@ -32,6 +32,12 @@ function readReply(frame: unknown, id: string): Reply | string {
+@@ -32,10 +32,17 @@ function readReply(frame: unknown, id: string): Reply | string {
    return { error: { code: error["code"], message: error["message"] } };
  }
  
 +/**
-+ * Local patch: herdr drops a connection that has sent no request for 5 s, and on a busy PC the checks before a write
-+ * (admission, `confirm`) can take that long. An idle connection is given up well before, and dialled anew once they pass.
++ * herdr drops a connection that has sent no request for 5 s, and on a busy PC the checks before a write
++ * (admission, `confirm`) can take that long. Until they are done, a fresh connection takes an idle one's place well
++ * before that, so the write still follows the checks at once, with no dial between them.
 + */
 +const IDLE_DIAL_MS = 2_000;
 +
  /**
   * One request over herdr's socket, for herdrRpc (client.ts): one request, one connection. The herdr server closes the
   * connection after a single response, so a pooled or reused socket would never see a second reply. `connected` is
-@@ -48,6 +54,9 @@ export function socketCall(socketPath: string, id: string, method: string, param
+- * told once the connect has settled with a socket. `handOff` is admitted at the pane's write gate before the first byte
++ * told once the first connect has settled with a socket. `handOff` is admitted at the pane's write gate before the first byte
+  * (the sender's authority is asked after that wait), begins once the request's last byte, its newline, is written,
+  * when herdr can act on it, and ends when the call settles: herdr may still be typing until it answers.
+  */
+@@ -48,6 +55,9 @@ export function socketCall(socketPath: string, id: string, method: string, param
    let written = 0;
    let handedOver: (() => void) | undefined;
    let admission: Admission | undefined;
 +  let idle: ReturnType<typeof setTimeout> | undefined;
-+  let parted: unknown;
-+  let passed = false;
++  let replaced = false;
++  const retired = new WeakSet<object>();
  
    /** `answered`: herdr's own answer settled it; anything else after the whole request went leaves its outcome unknown */
    const finish = (fn: () => void, answered = false) => {
-@@ -57,6 +66,7 @@ export function socketCall(socketPath: string, id: string, method: string, param
+@@ -57,6 +67,7 @@ export function socketCall(socketPath: string, id: string, method: string, param
      handedOver?.();
      if (lost) admission?.unsure(); else admission?.leave();
      if (timer) clearTimeout(timer);
@@ -2656,7 +2662,7 @@ index debeb3a8..8f9579fc 100644
      try {
        socket?.end();
      } catch {
-@@ -64,10 +74,14 @@ export function socketCall(socketPath: string, id: string, method: string, param
+@@ -64,10 +75,14 @@ export function socketCall(socketPath: string, id: string, method: string, param
      fn();
    };
  
@@ -2675,92 +2681,95 @@ index debeb3a8..8f9579fc 100644
  
    // A reply that breaks the protocol fails this request alone, as `bad_frame`: it says nothing
    // about whether herdr is running. The message names the method, the reason and the size,
-@@ -107,7 +121,8 @@ export function socketCall(socketPath: string, id: string, method: string, param
-       // sender cancels. Once a frame has started it is never changed or replayed; if authority
-       // lapses mid-frame the connection ends with the frame cut short, which herdr cannot act
-       // on, and the outcome is reported as uncertain rather than as not sent
--      const confirmed = confirm ? await confirm() : true;
-+      const confirmed = passed || !confirm || await confirm();
-+      passed = false;
-       if (settled) return;
-       if (!confirmed || (guard && !guard())) {
-         finish(() => reject(written === 0
-@@ -115,6 +130,14 @@ export function socketCall(socketPath: string, id: string, method: string, param
+@@ -115,6 +130,9 @@ export function socketCall(socketPath: string, id: string, method: string, param
            : new HerdrError("socket_error", `herdr ${method} was cut short: the sender lost the right to send mid-request`)));
          return;
        }
 +      clearTimeout(idle);
-+      if (socket === null) {
-+        // the checks just passed: the new connection writes at once, asking only the guard again
-+        passed = true;
-+        startTimer();
-+        dial();
-+        return;
-+      }
++      // checks that slow leave herdr its own time to answer
++      if (replaced && request === null) startTimer();
        request ??= Buffer.from(`${JSON.stringify({ id, method, params })}\n`);
        // Bun sockets are unbuffered: a partial write (or zero) leaves the suffix for drain.
        // Offsets are UTF-8 bytes, never string indices; -1 means this connection is closed.
-@@ -134,20 +157,20 @@ export function socketCall(socketPath: string, id: string, method: string, param
+@@ -134,35 +152,43 @@ export function socketCall(socketPath: string, id: string, method: string, param
      }
    };
  
 -  Bun.connect({
-+  const dial = () => void Bun.connect({
++  const dial = (fresh = false) => void Bun.connect({
      unix: socketAddress(socketPath),
      socket: {
 -      data(_sock, chunk) {
 -        onData(chunk);
 +      data(sock, chunk) {
-+        if (sock !== parted) onData(chunk);
++        if (!retired.has(sock)) onData(chunk);
        },
 -      drain() {
 -        void writeRequest();
 +      drain(sock) {
-+        if (sock !== parted) void writeRequest();
++        if (!retired.has(sock)) void writeRequest();
        },
 -      error(_sock, err) {
 -        finish(() => reject(new HerdrError("socket_error", err?.message ?? "herdr socket error")));
 +      error(sock, err) {
-+        if (sock !== parted) finish(() => reject(new HerdrError("socket_error", err?.message ?? "herdr socket error")));
++        if (!retired.has(sock)) finish(() => reject(new HerdrError("socket_error", err?.message ?? "herdr socket error")));
        },
 -      close() {
 -        finish(() => reject(new HerdrError("closed", `herdr closed the connection before answering ${method}`)));
 +      close(sock) {
-+        if (sock !== parted) finish(() => reject(new HerdrError("closed", `herdr closed the connection before answering ${method}`)));
++        if (!retired.has(sock)) finish(() => reject(new HerdrError("closed", `herdr closed the connection before answering ${method}`)));
        },
      },
    })
-@@ -161,8 +184,15 @@ export function socketCall(socketPath: string, id: string, method: string, param
+     .then((sock) => {
+-      connected();
+-      socket = sock;
+-      if (settled) {
++      if (!fresh) connected();
++      // the call ended, or its request is already on the connection this one was to replace
++      const unused = settled || request !== null;
++      const left = unused ? sock : socket;
++      if (!unused) socket = sock;
++      if (left !== null) {
++        retired.add(left);
+         try {
+-          sock.end();
++          left.end();
+         } catch {
          }
-         return;
+-        return;
        }
-+      if (!passed && (confirm || handOff)) idle = setTimeout(() => {
-+        if (settled || written > 0) return;
-+        parted = sock;
-+        socket = null;
-+        sock.end();
-+      }, IDLE_DIAL_MS);
-       void writeRequest();
-     }, connectFailed);
+-      void writeRequest();
+-    }, connectFailed);
++      if (unused) return;
++      replaced = fresh;
++      if (confirm || handOff) idle = setTimeout(() => dial(true), IDLE_DIAL_MS);
++      if (!fresh) void writeRequest();
++      // a replacement that cannot be had leaves the call to the connection it has
++    }, fresh ? () => {} : connectFailed);
 +  dial();
  });
  }
  
 diff --git a/apps/host/herdr/rpc-write.test.ts b/apps/host/herdr/rpc-write.test.ts
-index 48b06b63..8fd63594 100644
+index 48b06b63e..de6e2417d 100644
 --- a/apps/host/herdr/rpc-write.test.ts
 +++ b/apps/host/herdr/rpc-write.test.ts
-@@ -102,6 +102,35 @@ it("discards a late confirmation after the connected peer closed", async () => {
+@@ -102,6 +102,41 @@ it("discards a late confirmation after the connected peer closed", async () => {
    } finally { result.resolve(false); await fixture.close(); }
  });
  
 +it.concurrent.each([
-+  ["writes once on a new connection when the checks outlast herdr's patience", true, 1, 2],
++  ["writes once on a new connection when the checks outlast herdr's patience", true, 1, 1],
++  ["keeps a fresh connection for as long as the checks take", true, 1, 2],
 +  ["writes nothing when such slow checks refuse", false, 0, 1],
-+] as const)("%s", async (_what, answer, lines, connections) => {
++] as const)("%s", async (_what, answer, lines, outlasted) => {
 +  // herdr itself gives up on a silent connection after 5 s; 2.5 s here
 +  const received: string[] = [];
++  const dropped = Promise.withResolvers<void>();
++  let drops = 0;
 +  const fixture = await peer((socket) => {
++    socket.once("close", () => { if (++drops === outlasted) dropped.resolve(); });
 +    const silent = setTimeout(() => socket.destroy(), 2_500);
 +    socket.on("data", (chunk: Buffer) => {
 +      clearTimeout(silent);
@@ -2772,14 +2781,16 @@ index 48b06b63..8fd63594 100644
 +  try {
 +    let asks = 0;
 +    let guards = 0;
-+    const outcome = await herdrRpc("fixture.write", {}, fixture.path, 10_000, () => { guards++; return true; }, async () => { asks++; await Bun.sleep(3_000); return answer; })
++    let dialsAtAnswer = 0;
++    const outcome = await herdrRpc("fixture.write", {}, fixture.path, 10_000, () => { guards++; return true; }, async () => { asks++; await dropped.promise; dialsAtAnswer = fixture.connections(); return answer; })
 +      .catch((e: unknown) => (e as HerdrError).code);
 +    expect(outcome).toBe(answer ? "typed" : "cancelled");
 +    expect(received).toHaveLength(lines);
 +    expect(asks).toBe(1);
-+    // the sender's right is asked again on the new connection
-+    expect(guards).toBe(answer ? 2 : 0);
-+    expect(fixture.connections()).toBe(connections);
++    // nothing comes between the checks and the write: the new connection was already there
++    expect(guards).toBe(answer ? 1 : 0);
++    expect(dialsAtAnswer).toBe(outlasted + 1);
++    expect(fixture.connections()).toBe(outlasted + 1);
 +  } finally { await fixture.close(); }
 +}, 10_000);
 +
@@ -2787,7 +2798,7 @@ index 48b06b63..8fd63594 100644
    const frame = 8 * 1024 * 1024;
    const chunks: Buffer[] = [];
 diff --git a/apps/host/panes/outcome.contract.test.ts b/apps/host/panes/outcome.contract.test.ts
-index 0ee736ef..8490ec9c 100644
+index 0ee736ef9..8490ec9c4 100644
 --- a/apps/host/panes/outcome.contract.test.ts
 +++ b/apps/host/panes/outcome.contract.test.ts
 @@ -21,7 +21,7 @@ const signal = (text) => {
@@ -2812,7 +2823,7 @@ index 0ee736ef..8490ec9c 100644
  
  it("follows Chat /context through the HTTP route and keeps unconfirmed /btw accepted without transcript evidence", async () => {
 diff --git a/apps/host/panes/pending-input.contract.test.ts b/apps/host/panes/pending-input.contract.test.ts
-index f96ac054..0a7444fb 100644
+index f96ac0544..0a7444fb3 100644
 --- a/apps/host/panes/pending-input.contract.test.ts
 +++ b/apps/host/panes/pending-input.contract.test.ts
 @@ -451,9 +451,10 @@ describe("connection-owned pending input", () => {
@@ -2841,7 +2852,7 @@ index f96ac054..0a7444fb 100644
      const second = await f.queue(2, "samemessage");
      await f.state("idle");
 diff --git a/apps/host/panes/prompt.test.ts b/apps/host/panes/prompt.test.ts
-index 1bad6653..0abd1bd1 100644
+index 1bad66532..0abd1bd1e 100644
 --- a/apps/host/panes/prompt.test.ts
 +++ b/apps/host/panes/prompt.test.ts
 @@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
@@ -2895,7 +2906,7 @@ index 1bad6653..0abd1bd1 100644
      const live = screen("❯ \u001b[2mrun the tests\u001b[0m").replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
      const colors = screen("❯ \u001b[2mrun the tests\u001b[0m");
 diff --git a/apps/host/routes/sdk-sessions.contract.test.ts b/apps/host/routes/sdk-sessions.contract.test.ts
-index ea2cf394..ea63eb7e 100644
+index ea2cf3944..ea63eb7e7 100644
 --- a/apps/host/routes/sdk-sessions.contract.test.ts
 +++ b/apps/host/routes/sdk-sessions.contract.test.ts
 @@ -21,7 +21,7 @@ const PANE_WRITES = ["pane.send_text", "pane.send_keys", "agent.prompt", "tab.cr
@@ -2908,7 +2919,7 @@ index ea2cf394..ea63eb7e 100644
  process.stdin.on("data", (bytes) => fs.appendFileSync(process.argv[2] + "-input", bytes));
  process.stdin.resume();
 diff --git a/apps/host/submit.contract.test.ts b/apps/host/submit.contract.test.ts
-index ba2b3582..0141efd9 100644
+index ba2b35826..0141efd9b 100644
 --- a/apps/host/submit.contract.test.ts
 +++ b/apps/host/submit.contract.test.ts
 @@ -12,6 +12,7 @@ import * as pi from "./agents/pi/pi.ts";

@@ -1,0 +1,22 @@
+/* [local patch: quick-new-tab] Outside the cascade layers, as the row's own actions are sized by utilities for one button. */
+.workspace-actions > .quick-tab-button svg { width: var(--icon-size-sm, 14px); height: var(--icon-size-sm, 14px); }
+/* a launch under way stays in sight once the pointer has left the row */
+.workspace-actions:has(> .quick-tab-button[aria-busy="true"]) { width: auto; overflow: visible; opacity: 1; visibility: visible; }
+
+@media (pointer: coarse), (max-width: 768px) {
+  .workspace-actions > .quick-tab-button { width: 34px; }
+}
+@media (pointer: coarse) {
+  .machine-workspaces:not(.is-two-line) .workspace-group:has(> .workspace-agents) > .workspace-header .quick-tab-button { height: 28px; }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  .machine-workspaces:not(.is-two-line) .workspace-actions:has(> .quick-tab-button) > .sidebar-row-action { width: var(--space-6); }
+  .machine-workspaces:not(.is-two-line) .workspace-header:is(:hover, :focus-within) > .workspace-actions:has(> .quick-tab-button),
+  .machine-workspaces:not(.is-two-line) .workspace-actions:has(> .quick-tab-button):has(> [aria-expanded="true"], > [aria-busy="true"]) { width: calc(2 * var(--space-6)); }
+  /* beside a pull request badge the actions lie in the row and are drawn back over its end */
+  .machine-workspaces:not(.is-two-line) .workspace-actions:has(> .quick-tab-button):not(:last-child) { width: calc(2 * var(--space-6)); margin-left: calc(-2 * var(--space-6)); }
+  .machine-workspaces:not(.is-two-line) .workspace-header:has(> .workspace-actions > .quick-tab-button):is(:hover, :focus-within, :has([aria-expanded="true"], [aria-busy="true"])) .workspace-copy {
+    -webkit-mask-image: linear-gradient(to left, transparent calc(2 * var(--space-6)), var(--bg-panel) calc(2 * var(--space-6) + var(--space-4)));
+    mask-image: linear-gradient(to left, transparent calc(2 * var(--space-6)), var(--bg-panel) calc(2 * var(--space-6) + var(--space-4)));
+  }
+}

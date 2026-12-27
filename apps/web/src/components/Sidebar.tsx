@@ -18,6 +18,7 @@ import { WorkspaceFavicon } from "./WorkspaceFavicon.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { agentTabMenuItems, agentTabMoveItems } from "./agentTabMenu.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
+import { QuickTabButton } from "./QuickTabButton.tsx";
 import { WorktreeDialog, type WorktreeDialogMode } from "./WorktreeDialog.tsx";
 import { focusWorkspaceListToggle } from "../lib/focus.ts";
 import { folderName, isHomeTitle, unsaidLine } from "../lib/paneName.ts";
@@ -998,6 +999,13 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
                 selected && "[@media(max-width:768px)]:w-auto [@media(max-width:768px)]:overflow-visible [@media(max-width:768px)]:opacity-100 [@media(max-width:768px)]:visible",
               )),
         )}>
+          {online && !watching && <QuickTabButton workspaceId={workspace.workspace_id} workspaceLabel={workspace.label} onPress={() => {
+            if (agentTree) {
+              if (repoFold) { if (collapsed || collapsedWorktrees.has(repoKey)) unfoldForNewAgent(workspace.workspace_id, repoKey); }
+              else if (agentsAway || foldedAgents.has(workspace.workspace_id)) unfoldForNewAgent(workspace.workspace_id, undefined);
+            }
+            actions.openNewTab({ machineId, workspaceId: workspace.workspace_id }, true);
+          }} />}
           <button type="button" className="sidebar-row-action row-menu-toggle" aria-label={t("More for {title}", { title: rowTitle })} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={menuOpen}
             onPointerEnter={() => {
               if (!online || watching) return;

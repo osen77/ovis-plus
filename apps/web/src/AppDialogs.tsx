@@ -1,3 +1,4 @@
+import { QuickTabWait } from "./components/QuickTabWait.tsx";
 import { useEffect, useRef, type ReactNode } from "react";
 import { MachineContext } from "./lib/machineContext.tsx";
 import { availableTarget, loadRecentTargets, rememberTarget, RECENT_KEY } from "./lib/machinePalette.ts";
@@ -148,6 +149,8 @@ export function AppDialogs({
   useEffect(() => { if (!paletteOpen) paletteCanCloseRef.current = () => true; }, [paletteOpen]);
   usePhoneSheetBack(() => (paletteCanCloseRef.current() ? (setPaletteOpen(false), undefined) : false), paletteOpen);
 
+  const newTabRef = useRef(newTab);
+  newTabRef.current = newTab;
   const recentMachineIds = JSON.stringify(sidebarMachines.map((machine) => machine.id));
   const selectedAvailable = selectedPaneId !== null && availableTarget(sidebarMachines, { machineId: selectedMachineId, paneId: selectedPaneId }) !== null;
   useEffect(() => {
@@ -164,7 +167,7 @@ export function AppDialogs({
 
   return (
     <>
-      {newSessionOpen && <MachineContext.Provider value={newSessionMachineId}><LazySurface mode="sheet" onClose={closeNewSession} resetKey={newSessionMachineId}><NewSessionDialog
+      {newSessionOpen && <MachineContext.Provider value={newSessionMachineId}><LazySurface mode="sheet" onClose={closeNewSession} resetKey={newSessionMachineId}><QuickTabWait quick={newTab?.quick !== undefined}><NewSessionDialog
         key={newSessionMachineId}
         machineName={machines.find((m) => m.id === newSessionMachineId)?.name ?? newSessionMachineId}
         worktrees={machines.find((m) => m.id === newSessionMachineId)?.snapshot?.workspaces.flatMap((workspace) => workspace.worktree?.is_linked_worktree ? [workspace.worktree.checkout_path] : []) ?? []}
@@ -179,14 +182,16 @@ export function AppDialogs({
         watching={viewOnly(newSessionMachineId)}
         groupKept={(groupOf) => liveGroupKeys(groupOf, machines, hiddenMachines)}
         onCreated={(paneId, agentStarted, messageWaits = false) => {
-          closeNewSession();
+          // a quick launch leaves alone a dialog opened since, and the pane someone went to since
+          const replaced = newTab?.quick !== undefined && newTabRef.current !== newTab;
+          if (!replaced) closeNewSession();
           if (agentStarted) actions.agentStarted(newSessionMachineId, paneId);
           if (messageWaits) pickView(newSessionMachineId, paneId, "chat", null);
-          selectTarget(newSessionMachineId, paneId);
+          if (!replaced && newTab?.quick?.still() !== false) selectTarget(newSessionMachineId, paneId);
           afterTabCreate(() => optimisticRoster.isProvisionalPane(newSessionMachineId, paneId)
             || !machinesRef.current.find((m) => m.id === newSessionMachineId)?.snapshot?.panes.some((p) => p.pane_id === paneId));
         }}
-      /></LazySurface></MachineContext.Provider>}
+      /></QuickTabWait></LazySurface></MachineContext.Provider>}
       <SessionSearchHost machines={machines} watching={viewOnly("local")} paused={paletteOpen}
         onSelect={(paneId, view) => { selectTarget("local", paneId, view); void load(); }}
         onStarted={(paneId) => actions.agentStarted("local", paneId)} />

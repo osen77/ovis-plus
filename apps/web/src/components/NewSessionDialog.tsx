@@ -47,12 +47,14 @@ import { passingFolder, recentDirectories } from "../lib/recent-directories.ts";
 import { serverIdOfPath } from "../lib/shellMode.ts";
 import { fetchAgentKindsCached, invalidateAgentKinds, peekAgentKinds } from "../lib/dialogCache.ts";
 import { optimisticRoster } from "../lib/optimisticRoster.ts";
+import { holdQuickTab, quickAgent, quickTabKey, rememberQuickAgent, type QuickTab } from "../lib/quickTab.ts";
 
 export interface NewTabTarget {
   workspaceId: string;
   workspaceLabel: string;
   cwd: string | null;
   number: number;
+  quick?: QuickTab;
 }
 
 export interface NewSessionDialogProps {
@@ -92,7 +94,7 @@ const newSessionDrafts = new Map<string, NewSessionDraft>();
 // a draft is the server's it was typed for, never offered to the next one opened in that tab
 function newSessionDraftKey(machineId: string, tab: NewTabTarget | null): string {
   const server = serverIdOfPath(window.location?.pathname ?? "") ?? "";
-  return `${server}\n${machineId}\n${tab ? `tab:${tab.workspaceId}` : "workspace"}`;
+  return `${server}\n${machineId}\n${tab ? `${tab.quick ? "quick" : "tab"}:${tab.workspaceId}` : "workspace"}`;
 }
 
 function readNewSessionDraft(key: string): NewSessionDraft | null {
@@ -165,13 +167,18 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const promptEdited = useRef(false);
   const gitFieldRef = useRef<HTMLInputElement>(null);
   const [agents, setAgents] = useState<AgentKind[]>(() => peekAgentKinds(machineId) ?? []);
-  const agentLaunch = useLaunchAgent(() => prefill?.agent ?? rememberedAgent(), settings, open && !watching);
+  const agentLaunch = useLaunchAgent(() => prefill?.agent ?? (tab?.quick ? quickAgent() : rememberedAgent()), settings, open && !watching);
   const agentKind = agentLaunch.kind;
   const [cwd, setCwd] = useState(defaultCwd ?? "");
   const [name, setName] = useState("");
   const [ultracode, setUltracode] = useState(false);
   const [prompt, setPrompt] = useState("");
   const cwdEdited = useRef(false);
+  const [agentsRead, setAgentsRead] = useState(false);
+  const [quickShown, setQuickShown] = useState(false);
+  const quiet = open && tab?.quick !== undefined && !quickShown;
+  const quickStart = useRef<(() => void) | null>(null);
+  const quickTried = useRef(false);
   const draftKey = newSessionDraftKey(machineId, tab);
   const groupNames = settings.agentNamedGroups ? settings.agentGroupNames : [];
   const [group, setGroup] = useState("");
@@ -211,7 +218,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   }, [open, cwd]);
   const made = useRef(false);
   useEffect(() => { if (open) made.current = false; }, [open]);
-  usePhoneSheetBack(() => { if (pending) return false; onClose(); }, open);
+  usePhoneSheetBack(() => { if (pending) return false; onClose(); }, open && !quiet);
   usePhoneSheetBack(() => setBrowsing(false), open && browsing);
   usePhoneSheetBack(() => setAdding(false), open && adding && !watching);
   const defaultCwdRef = useRef(defaultCwd);
@@ -252,7 +259,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     setAdding(false);
     setRefreshing(false);
     setRecentFolders(recentDirectories.read(machineId));
-    const remembered = rememberedAgent();
+    const remembered = tab?.quick ? quickAgent() : rememberedAgent();
     const stored = filled?.agent ?? remembered;
     agentLaunch.reset(stored);
     const cachedKinds = peekAgentKinds(machineId);
@@ -264,6 +271,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
         if (cancelled || !latest()) return;
         setAgents(next);
         agentLaunch.keepAvailable(next, remembered);
+        setAgentsRead(true);
       })
       .catch((reason: unknown) => {
         if (!cancelled && latest()) setError(userErrorMessage(reason));
@@ -280,7 +288,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   }, [open, groupPicked, machineId, groupFolder, groupKey]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || tab?.quick) return;
     writeNewSessionDraft(draftKey, { cwd, cwdEdited: cwdEdited.current, name, prompt });
   }, [open, draftKey, cwd, name, prompt]);
 
@@ -346,6 +354,21 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       controller.abort();
     };
   }, [open, tab, sourceMode, gitInput, resolveGitTarget]);
+
+  const quickKey = quiet && tab ? quickTabKey(machineId, tab.workspaceId) : null;
+  useEffect(() => (quickKey === null ? undefined : holdQuickTab(quickKey)), [quickKey]);
+  // the quick launch: once the agents and presets are read, submit as Start would; anything a person must see or
+  // choose draws the dialog instead
+  useEffect(() => {
+    if (!quiet) return;
+    const show = (): void => { setQuickShown(true); tab?.quick?.onShown(); };
+    if (error !== null || createdPaneId !== null) return show();
+    if (quickTried.current || !agentsRead) return;
+    if (agentKind === "") return show();
+    if (quickStart.current === null) { if (!agentLaunch.checkingEffort) show(); return; }
+    quickTried.current = true;
+    quickStart.current();
+  });
 
   if (!open) {
     return (
@@ -473,6 +496,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     const request = createRequest({ tab, directory, name }, launch, machineSessions?.peek(machineId)?.connection ?? null);
     const started = startNewSession(guard.current, request, async (body) => {
       rememberAgent(agentKind);
+      rememberQuickAgent(agentKind);
       if (agentKind === "agy") rememberAgyLaunch(agentLaunch.selection.model, agentLaunch.selection.effort);
       return tab ? await createTab({ ...body, workspace_id: tab.workspaceId }) : await createWorkspace(body);
     });
@@ -526,6 +550,8 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     }
   };
 
+  quickStart.current = launch === null ? null : () => { void startWorkspace(cwd); };
+
   const cancelDialog = (): void => {
     writeNewSessionDraft(draftKey, null);
     onClose();
@@ -543,6 +569,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     const ahead = agentKind === "" ? catchTypeAhead() : null;
     try {
       rememberAgent(agentKind);
+      rememberQuickAgent(agentKind);
       if (agentKind === "agy") rememberAgyLaunch(agentLaunch.selection.model, agentLaunch.selection.effort);
       const baseReq = createRequest({ tab: null, directory: res.existing?.cwd ?? gitTargetDir.trim(), name }, launch, connection);
 
@@ -638,6 +665,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       ? `${t("New tab")} · ${tab.workspaceLabel}`
       : `${t("New workspace")} · ${pcTitle}`;
   const tabFolder = tab ? (tab.cwd ?? tab.workspaceLabel) : "";
+  if (quiet) return null;
 
   return (
     <UiDialog

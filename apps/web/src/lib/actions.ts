@@ -27,7 +27,7 @@ export interface AppActions {
   focusInput: () => void;
   scrollPage: (direction: -1 | 1) => void;
   openNewSession: () => void;
-  openNewTab: (target?: { machineId: string; workspaceId: string }) => void;
+  openNewTab: (target?: { machineId: string; workspaceId: string }, quick?: boolean) => void;
   renameTab: () => void;
   openTerminalTab: (target?: { machineId: string; workspaceId: string }) => Promise<void>;
   moveTabToWorkspace: (target: { machineId: string; tabId: string; workspaceId: string; notice?: boolean }) => Promise<void>;

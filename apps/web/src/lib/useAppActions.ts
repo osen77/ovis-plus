@@ -18,6 +18,7 @@ import { pinnedTabIds } from "./tabPins.ts";
 import { sortWorkspacesByName } from "./workspaceOrder.ts";
 import type { AppActions, PaneView, PaneControls } from "./actions.ts";
 import { selectionStill } from "./selectionMark.ts";
+import { quickTabBusy } from "./quickTab.ts";
 import { lensOwner, type usePaneLens, type usePaneViewPicks } from "./usePaneLens.ts";
 import { appCounted, closeFromPaneMenu, type AppCountingState } from "./appCounting.ts";
 import { catchTypeAhead } from "./typeAhead.ts";
@@ -212,13 +213,16 @@ export function useAppActions({
         setNewTab(null);
         setNewSessionOpen(true);
       },
-      openNewTab: (target) => {
+      openNewTab: (target, quick = false) => {
+        if (quick && quickTabBusy()) return;
         const found = newTabTarget(target);
         if (!found) return;
         const { machineId, workspace, cwd } = found;
-        setDrawerOpen(false);
+        const asked = selectionRef.current;
+        // the drawer stays, with the button's progress in it, until the tab opens
+        if (!quick) setDrawerOpen(false);
         setNewSessionMachineId(machineId);
-        setNewTab({ workspaceId: workspace.workspace_id, workspaceLabel: workspace.label, cwd, number: workspace.tab_count + 1 });
+        setNewTab({ workspaceId: workspace.workspace_id, workspaceLabel: workspace.label, cwd, number: workspace.tab_count + 1, ...(quick && { quick: { still: () => selectionStill(asked, selectionRef.current), onShown: () => setDrawerOpen(false) } }) });
         setNewSessionOpen(true);
       },
       renameTab: () => {

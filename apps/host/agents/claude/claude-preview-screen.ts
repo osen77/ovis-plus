@@ -5,7 +5,8 @@ const working = /^[·✢✳✶✻✽*] \S.*…(?: \(.*\))?$/u;
 const queue = /^  ⎿ +Queued · ctrl\+enter to send now$/u;
 const tool = /^(?:[\w.:/-]+|\S.* \(MCP\))\(/u;
 /** [local patch: claude-preview-blink] A group of tool calls on a row of its own, with no ⎿ below it. */
-const toolGroup = /^(?:[A-Z][a-z]+ing\b.*…(?: · (?:\d+[hms] ?)+)?|(?:Ran|Read|Searched for|Edited|Listed|Created|Called) (?:\d+|an?) [a-z][^.!?:]*)$/u;
+const groupStep = String.raw`(?:ran|read|searched for|edited|listed|created) (?:\d+|an?) (?:shell commands?|files?|patterns?|director(?:y|ies))`;
+const toolGroup = new RegExp(String.raw`^(?:[A-Z][a-z]+ing (?:for )?(?:\d+|an?) .*…(?: · (?:\d+[hms] ?)+)?|(?=[A-Z])(?i:${groupStep})(?:, ${groupStep})*)$`, "u");
 const cjk = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u;
 /** The pill Claude's fullscreen view draws over its last row while scrolled up: "Jump to bottom · fn+↓ to scroll", "1 new message (ctrl+end) ↓" */
 const scrolledPill = /(?:^|\s{2,})(?:Jump to bottom · \S+ to scroll|\d+ new messages? \(\S+\) ↓)$/u;

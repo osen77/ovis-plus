@@ -2,7 +2,7 @@
 
 [Ovis](https://github.com/ovis-sh/ovis) 是 [herdr](https://github.com/herdrdev/herdr) 的网页和手机客户端，可以在浏览器里和电脑上跑着的 Claude Code、Codex 这些 Agent 聊天。
 
-我自己每天在用，顺手改了 10 处。这个仓库是改好的完整源码，基于官方 0.5.19，装上就能用。它是个人修改版，和 Ovis 官方无关。
+我自己每天在用，顺手改了 11 处。这个仓库是改好的完整源码，基于官方 0.5.19，装上就能用。它是个人修改版，和 Ovis 官方无关。
 
 ![搜索会话](docs/plus/session-search.png)
 
@@ -19,6 +19,12 @@ Claude Code 和 Codex 的会话还能在每行的「⋯」里重命名、删除�
 - 每天自动跑的定时任务标题都差不多，默认收起。
 
 搜索靠 [`ccs`](https://github.com/osen77/cc-session)，我写的另一个开源命令行工具，安装时会一起装好。
+
+### 回到会话，先看到自己问了什么
+
+回答一长，自己的提问早就滚没了，隔一会儿回来想不起这个会话在做什么。现在聊天顶部会留一行，写着眼前这段回答对应的提问。点文字能展开全文，对着下面的回答看；点右边的箭头跳到那条提问。
+
+如果你只回了「👌 修吧」这种短句，后面会带上它之前那条完整的提问。
 
 ### 之前的会话，看得出是哪个
 
@@ -121,6 +127,7 @@ local-patches/apply.sh ./ovis session-search context-percent
 | 目录 | 对应功能 |
 |---|---|
 | `session-search` | 搜索所有会话 |
+| `chat-query-bar` | 聊天顶部显示对应的提问 |
 | `session-history-titles` | 之前的会话显示标题和最后一句 |
 | `context-file-paths` | 只写文件名也能点开 |
 | `sidebar-flat-tree` | 紧凑侧边栏 |

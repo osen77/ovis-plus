@@ -19,6 +19,8 @@ import { ElapsedBadge, PendingWorkHead, ChatPaneContext, ChatHistoryContext, Ima
 import { type OutcomeActions, OutcomeRow, Turn } from "./ChatTurn.tsx";
 import { useChatTimeline } from "./chatTimelineLoader.ts";
 import { ChatMinimap } from "./ChatMinimap.tsx";
+import { ChatQueryBar } from "./ChatQueryBar.tsx";
+import "./ChatQueryBar.css";
 import type { LegendListRef } from "@legendapp/list/react";
 import { answerBeforeWaitingCopy, createChatRowSlots, nextChatRowSlotKey, type ChatRowScope } from "../lib/chatRows.ts";
 import { mergeLiveStreamTail, type ConversationDeltaFrame, type LiveStreamOverlay } from "../lib/conversationStream.ts";
@@ -818,13 +820,18 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   });
   useLayoutEffect(() => { measureEnd(); }, [state, liveStreamActive, older, outcomes, visible, presentationKey, prompt, error, loaded, ended, ChatTimeline, away]);
   useEffect(() => () => stopRestore.current?.(), []);
-  const jumpToTurn = useCallback((index: number) => {
+  const jumpToTurn = useCallback((index: number, viewOffset = 0) => {
     restoring.current = null;
     stopRestore.current?.();
     pagingAway.current = true; stickToBottom.current = false; setAway(true);
     navigationRef.current += 1;
-    void timeline.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+    void timeline.current?.scrollToIndex({ index, animated: false, viewPosition: 0, viewOffset });
   }, [navigationRef]);
+  // below the page's header, where the reader sees it
+  const jumpToQuery = useCallback((index: number) => {
+    const node = scroller.current;
+    jumpToTurn(index, (node === null ? 0 : parseFloat(getComputedStyle(node).scrollPaddingTop) || 0) + 8);
+  }, [jumpToTurn]);
   const minimapWheel = useCallback((deltaY: number) => {
     if (deltaY !== 0) scrollGesture(deltaY < 0 ? -1 : 1);
   }, [scrollGesture]);
@@ -1017,6 +1024,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         {footer}
       </div>
     </div>}
+    {state.source === "conversation" && ChatTimeline !== null && <ChatQueryBar key={timelineScope} rows={listRows} positions={rowPositions} scroller={scroller} onJump={jumpToQuery} />}
     {state.source === "conversation" && <ChatMinimap rows={listRows} positions={rowPositions} scroller={scroller} onJump={jumpToTurn} onWheel={minimapWheel} />}
     {jump}
     {/* only a pane this device may send to takes quotes and comments: they go with its next message */}
